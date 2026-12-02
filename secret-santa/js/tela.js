@@ -276,6 +276,22 @@
     return campo;
   }
 
+  // Enter numa caixa de uma linha aciona o primeiro botão do cartão dela.
+  function enterEnvia(campo) {
+    campo.addEventListener("keydown", function (evento) {
+      if (evento.key !== "Enter" || evento.isComposing) {
+        return;
+      }
+      evento.preventDefault();
+      var cartao = campo.closest("section");
+      var alvo = cartao && cartao.querySelector("button.botao");
+      if (alvo) {
+        alvo.click();
+      }
+    });
+    return campo;
+  }
+
   function urlParaLinks() {
     return Estado.urlAtual().replace(/#.*$/, "");
   }
@@ -798,6 +814,12 @@
       atributos: { autocomplete: "off", maxlength: "60" }
     });
     somenteMaiusculas(campoNomeGrupo);
+    campoNomeGrupo.addEventListener("keydown", function (evento) {
+      if (evento.key === "Enter") {
+        evento.preventDefault();
+        campoNomeGrupo.blur();
+      }
+    });
     campoNomeGrupo.addEventListener("change", function () {
       amigo.nome = campoNomeGrupo.value.trim().toLocaleUpperCase("pt-BR") || "MEU GRUPO";
       campoNomeGrupo.value = amigo.nome;
@@ -823,6 +845,7 @@
       atributos: { autocomplete: "off", maxlength: "40" }
     });
     somenteMaiusculas(campoNovaPessoa);
+    enterEnvia(campoNovaPessoa);
     var botaoAdicionar = botao(
       "Adicionar pessoa",
       function () {
@@ -1137,6 +1160,7 @@
       atributos: { autocomplete: "off" }
     });
     somenteMaiusculas(campoVirada);
+    enterEnvia(campoVirada);
     var campoPares = criar("textarea", {
       classe: "chave",
       id: "pares-manuais",
@@ -1519,6 +1543,7 @@
       atributos: { autocomplete: "off" }
     });
     somenteMaiusculas(campoConfirmar);
+    enterEnvia(campoConfirmar);
     var zona = criar("section", { classe: "cartao zona-perigo" }, [
       titulo(2, "Conferência"),
       paragrafo(
