@@ -1,6 +1,6 @@
 {
-  "name": "Revelador de Amigo Oculto",
-  "short_name": "Revelador",
+  "name": "Gerenciador de Amigo Oculto",
+  "short_name": "Gerenciador",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

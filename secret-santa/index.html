@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0f2a20">
 <meta name="referrer" content="no-referrer">
-<title>Revelador de Amigo Oculto</title>
+<title>Gerenciador de Amigo Oculto</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icones/icone-192.png">
 <link rel="stylesheet" href="css/estilo.css">
@@ -13,18 +13,17 @@
 <body>
 <header class="cabecalho">
   <div class="cabecalho-conteudo">
-    <a class="marca" href="#/" aria-label="Revelador de Amigo Oculto">
+    <a id="voltar" class="voltar" href="#/" hidden aria-label="Voltar">←</a>
+    <a class="marca" href="#/" aria-label="Gerenciador de Amigo Oculto">
       <svg class="ornamento" viewBox="0 0 40 40" aria-hidden="true" focusable="false">
         <polygon class="estrela" points="20,2 23,10 31,10 25,15 27,23 20,18 13,23 15,15 9,10 17,10"></polygon>
         <polygon class="arvore" points="20,12 29,26 24,26 32,36 8,36 16,26 11,26"></polygon>
       </svg>
-      <span class="titulo-longo">Revelador de Amigo Oculto</span>
-      <span class="titulo-curto">Revelador</span>
+      <span class="titulo-longo">Gerenciador de Amigo Oculto</span>
+      <span class="titulo-curto">Gerenciador</span>
     </a>
     <button type="button" id="abrir-metodo" class="link-metodo">Método</button>
   </div>
-  <nav id="menu" class="menu" aria-label="Telas"></nav>
-  <div id="barra-grupo" class="barra-grupo" hidden></div>
 </header>
 
 <main id="app" class="conteudo"></main>
@@ -33,27 +32,26 @@
   <section id="metodo" class="pagina-metodo metodo-modal" role="dialog" aria-modal="true" aria-labelledby="metodo-titulo" tabindex="-1">
     <button type="button" id="fechar-metodo" class="fechar-metodo" aria-label="Fechar método">×</button>
     <h1 id="metodo-titulo">Como funciona</h1>
-    <p>Este é um amigo oculto em que ninguém vê o resultado antes da hora, nem quem organiza. Tudo acontece no seu navegador: o site não envia nada para nenhum servidor.</p>
+    <p>Este é um amigo oculto em que ninguém vê o resultado antes da hora — nem quem organiza. Tudo acontece no seu navegador: o site não envia nada para nenhum servidor.</p>
 
     <nav class="metodo-indice" aria-label="Índice do método">
       <button type="button" class="indice-item" data-alvo="metodo-1">1. Duas chaves por pessoa</button>
       <button type="button" class="indice-item" data-alvo="metodo-2">2. A mensagem é trancada no cadeado</button>
-      <button type="button" class="indice-item" data-alvo="metodo-3">3. O que chega no WhatsApp</button>
+      <button type="button" class="indice-item" data-alvo="metodo-3">3. O que você recebe</button>
       <button type="button" class="indice-item" data-alvo="metodo-4">4. E o sorteio?</button>
       <button type="button" class="indice-item" data-alvo="metodo-5">5. Dá para conferir depois</button>
       <button type="button" class="indice-item" data-alvo="metodo-6">6. O que fica guardado</button>
       <button type="button" class="indice-item" data-alvo="metodo-7">7. Dúvidas comuns</button>
-      <button type="button" class="indice-item" data-alvo="metodo-8">8. Mensagem para mandar às pessoas</button>
     </nav>
 
     <section class="metodo-secao" id="metodo-1">
       <h2>1. Duas chaves por pessoa</h2>
-      <p>Quem participa gera, no próprio celular, um par de chaves. A pública é como um cadeado aberto: pode ser mostrada para todo mundo. A privada é a única chave que abre esse cadeado: fica com a pessoa e não é enviada para ninguém.</p>
+      <p>Quem participa gera, no próprio celular, um par de chaves. A pública é como um cadeado aberto: pode ser enviada no grupo e mostrada para todo mundo, sem nenhum risco. A privada é a única chave que abre esse cadeado: fica com a pessoa e não é enviada para ninguém.</p>
     </section>
 
     <section class="metodo-secao" id="metodo-2">
       <h2>2. A mensagem é trancada no cadeado</h2>
-      <p>O organizador tranca o resultado de cada pessoa com a chave pública dela. Depois de trancada, a mensagem só abre com a chave privada correspondente. Como só a pessoa tem essa chave, só ela abre, nem o organizador.</p>
+      <p>O organizador tranca o resultado de cada pessoa com a chave pública dela. Depois de trancada, a mensagem só abre com a chave privada correspondente. Como só a pessoa tem essa chave, só ela abre — nem o organizador.</p>
       <div class="fluxo" aria-label="Do cadeado ao resultado">
         <span class="fluxo-passo">chave pública</span>
         <span class="fluxo-seta">→</span>
@@ -66,13 +64,13 @@
     </section>
 
     <section class="metodo-secao" id="metodo-3">
-      <h2>3. O que chega no WhatsApp</h2>
-      <p>Chega um link com um pacote de letras e números. Esse pacote já tem tudo o que é preciso para abrir, menos a chave privada. Sem ela, o conteúdo é só letra e número sem sentido.</p>
+      <h2>3. O que você recebe</h2>
+      <p>Chega um link com um pacote de letras e números. Esse pacote já tem tudo o que é preciso para abrir, menos a chave privada. Sem ela, o conteúdo é só letra e número sem sentido. Só o organizador deve mandar esses links: como as chaves públicas circulam no grupo, qualquer pessoa poderia fabricar um link falso, então confira se veio de quem organiza.</p>
     </section>
 
     <section class="metodo-secao" id="metodo-4">
       <h2>4. E o sorteio?</h2>
-      <p>O site sorteia no navegador de quem organiza e não mostra o resultado. Ele garante que ninguém tira a si mesmo e não repete nenhum par da última edição cadastrada e fecha um círculo único.</p>
+      <p>O site sorteia no navegador de quem organiza e não mostra o resultado. Ele garante que ninguém tira a si mesmo e respeita a regra escolhida para não repetir os anos anteriores.</p>
     </section>
 
     <section class="metodo-secao" id="metodo-5">
@@ -97,7 +95,7 @@
       </div>
       <div class="acordeao">
         <button type="button" class="acordeao-botao" aria-expanded="false" aria-controls="duvida-2">O organizador consegue ver?</button>
-        <div class="acordeao-painel" id="duvida-2" hidden><p>O site não mostra o resultado. O backup dele guarda a semente, então ele poderia refazer o sorteio se quisesse de propósito. O combinado do grupo é que ele não faz isso, e depois da troca todo mundo pode conferir pelo backup.</p></div>
+        <div class="acordeao-painel" id="duvida-2" hidden><p>Ele poderia, mas combinou de não olhar. O site não mostra o resultado, só que o aparelho dele guarda a semente do sorteio, e com ela dá para refazer tudo se alguém quisesse de propósito. Então a garantia contra o organizador é o combinado do grupo, mais a conferência depois da troca. Contra qualquer outra pessoa, a mensagem trancada só abre com a chave privada de cada um.</p></div>
       </div>
       <div class="acordeao">
         <button type="button" class="acordeao-botao" aria-expanded="false" aria-controls="duvida-3">Funciona sem internet?</button>
@@ -107,14 +105,6 @@
         <button type="button" class="acordeao-botao" aria-expanded="false" aria-controls="duvida-4">Meu resultado não abre.</button>
         <div class="acordeao-painel" id="duvida-4" hidden><p>Confira se colou o link inteiro e se a chave é a que você salvou.</p></div>
       </div>
-    </section>
-
-    <section class="metodo-secao" id="metodo-8">
-      <h2>8. Mensagem para mandar às pessoas</h2>
-      <p>Um parágrafo pronto para o sorteador copiar e mandar antes do sorteio, explicando como funciona.</p>
-      <p class="mensagem-explicacao" id="mensagem-explicacao">Oi! Vamos fazer um amigo oculto em que ninguém sabe o resultado antes da hora, nem quem organiza. Abra o site e toque em Gerar chave: o seu aparelho cria duas chaves, uma pública e uma privada. Me mande só a pública e guarde a privada com cuidado, porque ela não sai do seu aparelho e não dá para recuperar. Depois do sorteio, cada pessoa recebe um link com uma mensagem trancada com a chave pública dela, que só abre com a chave privada. Quando o link chegar, abra, cole a sua chave privada (ou deixe o navegador usar a que ficou guardada) e o nome de quem você tirou aparece. Ninguém além de você consegue ler, e depois do sorteio o grupo pode conferir tudo pelo código aberto.</p>
-      <button type="button" class="botao secundario" id="copiar-explicacao">Copiar mensagem</button>
-      <p class="status" id="status-explicacao" role="status" aria-live="polite"></p>
     </section>
   </section>
 </div>

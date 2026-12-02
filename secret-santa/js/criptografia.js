@@ -23,7 +23,11 @@
   }
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   var ALFABETO = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  var INFO = new TextEncoder().encode("relevador-amigo-oculto-v1");
+  var INFO = new TextEncoder().encode("gerenciador-amigo-oculto-v2");
+  // Todo texto cifrado tem exatamente este tamanho (preenchido com zeros), para
+  // que o tamanho da carga não revele o tamanho do nome sorteado. Texto maior
+  // que isso é recusado, nunca vira um segundo bloco.
+  var TAMANHO_TEXTO = 96;
   var PONTO_BASE = new Uint8Array(32);
   PONTO_BASE[0] = 9;
 
@@ -44,6 +48,42 @@
     return erroComCodigo("malformado", "O código está incompleto.");
   }
 
+  function erroSemSuporte() {
+    return erroComCodigo(
+      "sem-suporte",
+      "Este navegador não tem a criptografia necessária. Atualize o navegador."
+    );
+  }
+
+  // Erro de "o navegador não sabe fazer isso" é diferente de "chave errada":
+  // sem essa distinção a pessoa acharia que perdeu a chave.
+  function ehSemSuporte(erro) {
+    return (
+      !globalThis.crypto ||
+      !globalThis.crypto.subtle ||
+      (erro && erro.name === "NotSupportedError")
+    );
+  }
+
+  // Testa de verdade se o navegador gera chaves X25519. Devolve true ou false.
+  async function suportaX25519() {
+    try {
+      if (
+        globalThis.isSecureContext === false ||
+        !globalThis.crypto ||
+        !globalThis.crypto.subtle
+      ) {
+        return false;
+      }
+      await globalThis.crypto.subtle.generateKey({ name: "X25519" }, true, [
+        "deriveBits"
+      ]);
+      return true;
+    } catch (erro) {
+      return false;
+    }
+  }
+
   function erroChaveErrada() {
     return erroComCodigo("chave-errada", "A chave privada não abre esta mensagem.");
   }
@@ -53,7 +93,7 @@
   // de maiúsculas para usar o programa.
   function normalizarBase32(valor) {
     return String(valor === null || valor === undefined ? "" : valor)
-      .replace(/\s+/g, "")
+      .replace(/[\s\u200b-\u200d\u2060\ufeff]+/g, "")
       .replace(/=+$/g, "")
       .toUpperCase();
   }
@@ -214,7 +254,7 @@
         ["deriveBits"]
       );
     } catch (erro) {
-      throw erroChaveErrada();
+      throw ehSemSuporte(erro) ? erroSemSuporte() : erroChaveErrada();
     }
   }
 
@@ -247,9 +287,20 @@
     var publicaBruta = new Uint8Array(
       await globalThis.crypto.subtle.exportKey("raw", par.publicKey)
     );
-    var privadaDer = new Uint8Array(
+    var exportada = new Uint8Array(
       await globalThis.crypto.subtle.exportKey("pkcs8", par.privateKey)
     );
+    // Cada navegador pode exportar o PKCS#8 com um tamanho diferente. O
+    // escalar secreto são sempre os últimos 32 bytes; refazemos o formato
+    // fixo de 48 bytes e conferimos que a chave pública bate antes de mostrar.
+    if (exportada.length < 32) {
+      throw erroComCodigo("exportacao", "O navegador exportou a chave de forma inesperada.");
+    }
+    var privadaDer = empacotarPrivadaPkcs8(exportada.slice(exportada.length - 32));
+    var conferida = await chavePublicaDaPrivada(await importarPrivada(privadaDer));
+    if (codificarBase32(conferida) !== codificarBase32(publicaBruta)) {
+      throw erroComCodigo("exportacao", "A chave gerada não passou na conferência.");
+    }
     var publica = codificarBase32(publicaBruta);
     var privada = codificarBase32(privadaDer);
     return {
@@ -281,6 +332,26 @@
       false,
       usos
     );
+  }
+
+  // Preenche o texto com zeros até TAMANHO_TEXTO bytes. O primeiro byte guarda
+  // o tamanho real do texto.
+  function preencherTexto(texto) {
+    var bytes = new TextEncoder().encode(texto);
+    if (bytes.length > TAMANHO_TEXTO - 1) {
+      throw erroComCodigo("texto-grande", "O texto é grande demais para a mensagem.");
+    }
+    var saida = new Uint8Array(TAMANHO_TEXTO);
+    saida[0] = bytes.length;
+    saida.set(bytes, 1);
+    return saida;
+  }
+
+  function removerPreenchimento(octetos) {
+    if (octetos.length !== TAMANHO_TEXTO || octetos[0] > TAMANHO_TEXTO - 1) {
+      throw erroChaveErrada();
+    }
+    return octetos.slice(1, 1 + octetos[0]);
   }
 
   // Tranca um texto para uma pessoa. A chave temporária é derivada da semente
@@ -339,7 +410,7 @@
           tagLength: 128
         },
         chaveAes,
-        new TextEncoder().encode(texto)
+        preencherTexto(texto)
       )
     );
     return codificarBase32(
@@ -394,7 +465,7 @@
         ["decrypt"]
       );
     } catch (erro) {
-      throw erroChaveErrada();
+      throw ehSemSuporte(erro) ? erroSemSuporte() : erroChaveErrada();
     }
 
     try {
@@ -407,7 +478,9 @@
         chaveAes,
         cifrado
       );
-      return new TextDecoder("utf-8", { fatal: true }).decode(aberto);
+      return new TextDecoder("utf-8", { fatal: true }).decode(
+        removerPreenchimento(new Uint8Array(aberto))
+      );
     } catch (erro) {
       throw erroChaveErrada();
     }
@@ -453,6 +526,7 @@
     importarPrivada: importarPrivada,
     chavePublicaDaPrivada: chavePublicaDaPrivada,
     gerarPar: gerarPar,
+    suportaX25519: suportaX25519,
     criptografarPara: criptografarPara,
     decifrar: decifrar,
     analisarChavePublica: analisarChavePublica,
