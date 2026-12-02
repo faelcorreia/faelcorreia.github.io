@@ -31,8 +31,12 @@ Quem organiza:
    manda só a chave pública. Cole a chave no campo da pessoa e confira a impressão digital.
 2. A virada atual já existe. A edição atual usa as pessoas e as chaves do grupo até o sorteio.
 3. Em **Sorteio**, veja as chances e toque em **Sortear**.
+   Quem ainda não mandou a chave não impede o sorteio: o site avisa quem falta e sorteia já.
 4. Depois do sorteio, cada pessoa tem **Copiar mensagem** e **Copiar link**. O site não mostra quem
-   tirou quem.
+   tirou quem. Quem ficou sem chave aparece com um campo: cole a chave pública quando ela chegar e
+   toque em **Gerar mensagem**. A mensagem sai igual à que sairia no sorteio, porque é feita com a mesma
+   semente (aberta pela chave de proteção deste navegador). Só depois disso dá para copiar a
+   mensagem dela.
 5. Em **Backup**, exporte o arquivo para trocar de aparelho ou guardar as edições.
 
 Quem participa:

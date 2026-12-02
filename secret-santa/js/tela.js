@@ -1661,6 +1661,15 @@
       secaoParticipantes.appendChild(
         paragrafo(conferencia.motivo, "aviso-perigo")
       );
+    } else if (conferencia.faltando.length > 0) {
+      secaoParticipantes.appendChild(
+        paragrafo(
+          "Dá para sortear já: a mensagem de quem ainda não mandou a chave (" +
+            conferencia.faltando.join(", ") +
+            ") sai depois, assim que você colar a chave aqui na edição sorteada.",
+          "dica"
+        )
+      );
     }
     fragmento.appendChild(secaoParticipantes);
 
@@ -1708,7 +1717,12 @@
         !(await confirmar(
           "Sortear a virada " +
             edicao.virada +
-            " agora? Depois de sortear, as mensagens ficam travadas.",
+            " agora? Depois de sortear, as mensagens ficam travadas." +
+            (conferencia.faltando.length > 0
+              ? " Sem chave ainda: " +
+                conferencia.faltando.join(", ") +
+                ". A mensagem dessas pessoas sai depois, quando a chave chegar."
+              : ""),
           { titulo: "Sortear agora?", confirmar: "Sortear" }
         ))
       ) {
@@ -1725,7 +1739,8 @@
           chaves: edicao.chaves,
           regra: "ultima",
           virada: edicao.virada,
-          mapasAnteriores: mapas
+          mapasAnteriores: mapas,
+          permitirSemChave: true
         });
         // A semente nunca fica em claro no navegador: é trancada com a chave de
         // proteção do sorteador antes de gravar. Confere que abre antes de seguir.
@@ -1767,6 +1782,54 @@
     fragmento.appendChild(cartaoRegra);
     await atualizarContagem();
     return fragmento;
+  }
+
+  // Pessoa que não tinha mandado a chave até o sorteio: cola a chave aqui e a
+  // mensagem é feita na hora, com a semente do sorteio. A chave também vai para
+  // o cadastro do grupo, para as próximas edições.
+  function blocoChaveTardia(edicao, nome) {
+    var statusChave = status("chave-tardia");
+    var pessoaGrupo = estado.amigoOculto.pessoas.find(function (item) {
+      return item.nome === nome;
+    });
+    var campoChave = criar("textarea", {
+      classe: "chave",
+      id: "chave-tardia-" + nome.replace(/\s+/g, "-").toLowerCase(),
+      valor: (pessoaGrupo && pessoaGrupo.chavePublica) || "",
+      placeholder: "Cole aqui a chave pública de " + nome,
+      atributos: { rows: "2", spellcheck: "false" }
+    });
+    return criar("div", { classe: "pessoa" }, [
+      criar("div", { classe: "pessoa-topo" }, [
+        criar("strong", { texto: nome }),
+        criar("span", { classe: "selo", texto: "falta a chave" })
+      ]),
+      paragrafo(
+        "Ainda sem mensagem: a chave pública não tinha chegado no sorteio. Cole a chave e a mensagem sai agora.",
+        "dica"
+      ),
+      campoChave,
+      criar("div", { classe: "acoes" }, [
+        botao(
+          "Gerar mensagem",
+          async function () {
+            try {
+              definirStatus(statusChave, "Gerando a mensagem...", false);
+              await Estado.completarMensagem(estado, edicao, nome, campoChave.value);
+              if (pessoaGrupo && !pessoaGrupo.chavePublica) {
+                Estado.atualizarChavePessoa(estado, nome, campoChave.value);
+              }
+              salvar();
+              renderizar(true);
+            } catch (erro) {
+              mostrarErro(statusChave, erro);
+            }
+          },
+          "primario"
+        )
+      ]),
+      statusChave
+    ]);
   }
 
   async function telaEdicaoSorteada(edicao) {
@@ -1815,6 +1878,10 @@
       var info = mapaStatus[nome] || { recebida: false, impressao: "" };
       var statusCopia = status("copia");
       var carga = edicao.payloads[nome] || "";
+      if (!carga) {
+        lista.appendChild(blocoChaveTardia(edicao, nome));
+        return;
+      }
       lista.appendChild(
         criar("div", { classe: "pessoa" }, [
           criar("div", { classe: "pessoa-topo" }, [
@@ -2215,6 +2282,11 @@
     var botaoExplicacao = document.getElementById("copiar-explicacao");
     var textoExplicacao = document.getElementById("mensagem-explicacao");
     var statusExplicacao = document.getElementById("status-explicacao");
+    var linkExplicacao = document.getElementById("mensagem-link");
+    if (linkExplicacao) {
+      // O link já leva para a tela de gerar a chave; o que se vê é o que se copia.
+      linkExplicacao.textContent = urlParaLinks() + "#/gerar";
+    }
     if (botaoExplicacao && textoExplicacao && statusExplicacao) {
       botaoExplicacao.addEventListener("click", function () {
         copiar(textoExplicacao.textContent, statusExplicacao);

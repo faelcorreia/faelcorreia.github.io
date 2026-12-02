@@ -344,15 +344,14 @@
         sorteadoEm.length > 0,
         "A edição " + virada + " não tem a data do sorteio."
       );
+      // Quem não mandou a chave até o sorteio fica sem mensagem; ela sai depois.
       participantes.forEach(function (nome) {
-        exigir(
-          chaves[nome] && chaves[nome].length > 0,
-          "Falta a chave pública de " + nome + " na edição " + virada + "."
-        );
-        exigir(
-          typeof mensagens[nome] === "string",
-          "Falta a mensagem de " + nome + " na edição " + virada + "."
-        );
+        if (typeof mensagens[nome] === "string") {
+          exigir(
+            chaves[nome] && chaves[nome].length > 0,
+            "Falta a chave pública de " + nome + " na edição " + virada + "."
+          );
+        }
       });
       payloads = mensagens;
     }
@@ -914,14 +913,6 @@
       }
       vistas.set(analise.base32, nome);
     });
-    if (faltando.length > 0) {
-      return {
-        ok: false,
-        faltando: faltando,
-        invalidas: invalidas,
-        motivo: "Falta a chave pública de: " + faltando.join(", ") + "."
-      };
-    }
     if (invalidas.length > 0) {
       return {
         ok: false,
@@ -938,7 +929,9 @@
         motivo: "Escolha uma regra de repetição."
       };
     }
-    return { ok: true, faltando: [], invalidas: [], motivo: "" };
+    // Quem ainda não mandou a chave não impede o sorteio: a mensagem dela sai
+    // depois, quando a chave chegar (ver completarMensagem).
+    return { ok: true, faltando: faltando, invalidas: [], motivo: "" };
   }
 
   function separarLinhaDePares(linha) {
@@ -1222,6 +1215,53 @@
     return edicao;
   }
 
+  // Depois do sorteio, gera a mensagem de quem ainda não tinha mandado a chave.
+  // Reabre a semente (trancada com a chave de proteção), refaz o mapa e tranca
+  // só a mensagem dessa pessoa. O resultado não é mostrado nem guardado.
+  async function completarMensagem(estado, edicao, nome, chave, chaveSorteador) {
+    exigir(edicao.sorteadoEm, "A edição " + edicao.virada + " ainda não foi sorteada.");
+    exigir(
+      edicao.participantes.indexOf(nome) !== -1,
+      nome + " não participa da edição " + edicao.virada + "."
+    );
+    exigir(!edicao.payloads[nome], "A mensagem de " + nome + " já foi feita.");
+    var analise = Criptografia.analisarChavePublica(chave);
+    exigir(
+      analise,
+      "Chave pública inválida. Confira se copiou os 52 caracteres."
+    );
+    var repetida = outraPessoaComChave(edicao.chaves, nome, analise.base32);
+    exigir(
+      !repetida,
+      "Essa chave já está cadastrada para " +
+        repetida +
+        ". A mesma chave não pode ser usada por duas pessoas."
+    );
+    var semente = edicao.semente;
+    if (!semente) {
+      var protecao = chaveSorteador || carregarChaveSorteador();
+      exigir(protecao, "Falta a chave de proteção do sorteador neste navegador.");
+      semente = await Criptografia.abrirComChave(edicao.sementeTrancada, protecao);
+    }
+    var mapa = await Sorteio.derivarMapa({
+      semente: semente,
+      participantes: edicao.participantes,
+      regra: edicao.regra,
+      circular: edicao.circular === true,
+      mapasAnteriores: mapasDeHistoricoUsado(edicao.historicoUsado)
+    });
+    var carga = await Sorteio.cifrarMensagem({
+      chave: analise.base32,
+      mapa: mapa,
+      nome: nome,
+      semente: semente,
+      virada: edicao.virada
+    });
+    edicao.chaves[nome] = analise.base32;
+    edicao.payloads[nome] = carga;
+    return carga;
+  }
+
   function exportarBackup(estado) {
     return JSON.stringify(estado, null, 2);
   }
@@ -1407,6 +1447,7 @@
     statusChavesDoGrupo: statusChavesDoGrupo,
     statusChavesDaEdicao: statusChavesDaEdicao,
     podeSortear: podeSortear,
+    completarMensagem: completarMensagem,
     analisarParesHistoricos: analisarParesHistoricos,
     formatarParesHistoricos: formatarParesHistoricos,
     adicionarHistoricoManual: adicionarHistoricoManual,

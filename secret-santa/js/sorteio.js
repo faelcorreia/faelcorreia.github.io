@@ -246,8 +246,25 @@
     );
   }
 
-  // Faz o sorteio e tranca a mensagem de cada pessoa. O mapa de quem tirou
-  // quem é devolvido para a tela montar as mensagens, mas não é guardado.
+  // Tranca a mensagem de uma pessoa com a chave pública dela. É determinística
+  // (a semente e o nome fixam a chave efêmera e o nonce), então a mensagem de
+  // quem mandou a chave depois do sorteio sai igual à que sairia no sorteio.
+  async function cifrarMensagem(opcoes) {
+    if (!opcoes.chave) {
+      throw ErroSorteio("Falta a chave pública de " + opcoes.nome + ".");
+    }
+    return Criptografia.criptografarPara({
+      chavePublica: opcoes.chave,
+      texto: textoPlano(opcoes.mapa[opcoes.nome], opcoes.virada),
+      semente: opcoes.semente,
+      nome: opcoes.nome
+    });
+  }
+
+  // Faz o sorteio e tranca a mensagem de cada pessoa que já mandou a chave. Quem
+  // ainda não mandou fica sem mensagem; ela é feita depois, com a mesma semente.
+  // O mapa de quem tirou quem é devolvido para a tela montar as mensagens, mas
+  // não é guardado.
   async function sortear(opcoes) {
     if (!opcoes.virada) {
       throw ErroSorteio("Falta a virada do sorteio.");
@@ -264,14 +281,15 @@
     ) {
       var nome = opcoes.participantes[indice];
       var chave = opcoes.chaves[nome];
-      if (!chave) {
-        throw ErroSorteio("Falta a chave pública de " + nome + ".");
+      if (!chave && opcoes.permitirSemChave) {
+        continue;
       }
-      var carga = await Criptografia.criptografarPara({
-        chavePublica: chave,
-        texto: textoPlano(mapa[nome], opcoes.virada),
+      var carga = await cifrarMensagem({
+        chave: chave,
+        mapa: mapa,
+        nome: nome,
         semente: opcoes.semente,
-        nome: nome
+        virada: opcoes.virada
       });
       cargas[nome] = carga;
       resumos[nome] = await resumoCarga(carga);
@@ -405,6 +423,7 @@
     paresProibidos: paresProibidos,
     derivarMapa: derivarMapa,
     contarSorteios: contarSorteios,
+    cifrarMensagem: cifrarMensagem,
     sortear: sortear,
     resumoCarga: resumoCarga
   };
