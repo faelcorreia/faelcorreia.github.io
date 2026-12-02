@@ -984,3 +984,8 @@ textarea {
     font-size: 0.75rem;
   }
 }
+
+/* Caixas de nome, ano e confirmação: só maiúsculas (as de chave ficam como estão). */
+.maiusculas {
+  text-transform: uppercase;
+}

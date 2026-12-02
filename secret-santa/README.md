@@ -85,9 +85,7 @@ pode refazer o sorteio. Guarde o backup com cuidado.
 
 ## Endereço dos links
 
-Em `http://` e `https://`, o endereço usado nos links é o da própria página, mostrado só para leitura.
-Em `file://`, o campo fica editável para o dono trocar pelo endereço publicado antes de copiar as
-mensagens.
+Os links usam o endereço da própria página. Para abrir pelo link, publique a página e use o endereço dela.
 
 ## Método
 

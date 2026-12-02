@@ -468,7 +468,7 @@
     var estado = {
       versao: VERSAO,
       amigoOculto: {
-        nome: "Meu grupo",
+        nome: "MEU GRUPO",
         pessoas: [],
         edicoes: {},
         historicoManual: {}

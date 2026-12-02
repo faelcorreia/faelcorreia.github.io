@@ -25,7 +25,6 @@
 ) {
   var estado = Estado.carregar();
   var conteudoApp = null;
-  var urlDoAppEditado = "";
   var avisoGlobal = "";
   var viradaManualEditando = "";
   var registroAtualizacao = null;
@@ -255,10 +254,29 @@
     return svg;
   }
 
+  // Caixa de texto só em maiúsculas: converte ao digitar, sem mexer nos acentos
+  // e sem pular o cursor.
+  function somenteMaiusculas(campo) {
+    campo.classList.add("maiusculas");
+    campo.setAttribute("autocapitalize", "characters");
+    campo.addEventListener("input", function () {
+      var maiusculo = campo.value.toLocaleUpperCase("pt-BR");
+      if (maiusculo === campo.value) {
+        return;
+      }
+      var ini = campo.selectionStart;
+      var fim = campo.selectionEnd;
+      campo.value = maiusculo;
+      try {
+        campo.setSelectionRange(ini, fim);
+      } catch (erro) {
+        /* tipos sem seleção */
+      }
+    });
+    return campo;
+  }
+
   function urlParaLinks() {
-    if (window.location.protocol === "file:") {
-      return (urlDoAppEditado || Estado.urlAtual()).replace(/#.*$/, "");
-    }
     return Estado.urlAtual().replace(/#.*$/, "");
   }
 
@@ -779,8 +797,9 @@
       valor: amigo.nome,
       atributos: { autocomplete: "off", maxlength: "60" }
     });
+    somenteMaiusculas(campoNomeGrupo);
     campoNomeGrupo.addEventListener("change", function () {
-      amigo.nome = campoNomeGrupo.value.trim() || "Meu grupo";
+      amigo.nome = campoNomeGrupo.value.trim() || "MEU GRUPO";
       campoNomeGrupo.value = amigo.nome;
       salvar();
       definirStatus(statusNomeGrupo, "Nome do grupo salvo.", false);
@@ -803,6 +822,7 @@
       id: "nova-pessoa",
       atributos: { autocomplete: "off", maxlength: "40" }
     });
+    somenteMaiusculas(campoNovaPessoa);
     var botaoAdicionar = botao(
       "Adicionar pessoa",
       function () {
@@ -970,8 +990,6 @@
     var amigo = estado.amigoOculto;
     var lista = Estado.listarEdicoes(estado);
     var fragmento = document.createDocumentFragment();
-    var ehArquivo = window.location.protocol === "file:";
-    var statusUrl = status();
     var statusManual = status();
 
     fragmento.appendChild(titulo(1, "Edições", "titulo-principal"));
@@ -983,33 +1001,6 @@
       );
       avisoGlobal = "";
     }
-
-    var campoUrl = criar("input", {
-      tipo: "url",
-      id: "url-app",
-      valor: ehArquivo ? urlDoAppEditado || Estado.urlAtual() : Estado.urlAtual(),
-      atributos: ehArquivo
-        ? { autocomplete: "off", spellcheck: "false" }
-        : { readonly: "readonly" }
-    });
-    if (ehArquivo) {
-      campoUrl.addEventListener("change", function () {
-        urlDoAppEditado = campoUrl.value.trim();
-        definirStatus(statusUrl, "Endereço usado nos links.", false);
-      });
-    }
-    var blocoUrl = criar("section", { classe: "cartao" }, [
-      campo(
-        "url-app",
-        "ENDEREÇO DESTA PÁGINA PARA OS LINKS",
-        campoUrl,
-        ehArquivo
-          ? "Em file://, troque pelo endereço publicado antes de copiar as mensagens."
-          : ""
-      ),
-      statusUrl
-    ]);
-    fragmento.appendChild(blocoUrl);
 
     fragmento.appendChild(
       criar("section", { classe: "cartao" }, [
@@ -1145,6 +1136,7 @@
       placeholder: "2025-2026",
       atributos: { autocomplete: "off" }
     });
+    somenteMaiusculas(campoVirada);
     var campoPares = criar("textarea", {
       classe: "chave",
       id: "pares-manuais",
@@ -1152,6 +1144,7 @@
       placeholder: "PESSOA1 tirou PESSOA2\nPESSOA2 tirou PESSOA3",
       atributos: { rows: "8", spellcheck: "false" }
     });
+    somenteMaiusculas(campoPares);
     var formulario = criar("section", { classe: "cartao" }, [
       titulo(2, editando ? "Editar edição passada" : "Adicionar edição passada"),
       campo(
@@ -1525,6 +1518,7 @@
       placeholder: "digite a virada para confirmar",
       atributos: { autocomplete: "off" }
     });
+    somenteMaiusculas(campoConfirmar);
     var zona = criar("section", { classe: "cartao zona-perigo" }, [
       titulo(2, "Conferência"),
       paragrafo(
@@ -1919,7 +1913,6 @@
 
   function iniciar() {
     conteudoApp = document.getElementById("app");
-    urlDoAppEditado = Estado.urlAtual();
     configurarMetodo();
     configurarAtualizacao();
     window.addEventListener("hashchange", function () {

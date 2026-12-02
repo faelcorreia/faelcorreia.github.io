@@ -35,14 +35,13 @@
     return erro;
   }
 
-  // Deixa o nome do jeito que o grupo usa: sem acento, em maiúsculas e com um
-  // espaço só entre as palavras. "JOÃO" vira "JOAO".
+  // Deixa o nome do jeito que o grupo usa: em maiúsculas, com acento, e com um
+  // espaço só entre as palavras. "joão" vira "JOÃO".
   function normalizarNome(valor) {
     return String(valor === null || valor === undefined ? "" : valor)
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toUpperCase()
-      .replace(/[^A-Z0-9\s]+/g, " ")
+      .normalize("NFC")
+      .toLocaleUpperCase("pt-BR")
+      .replace(/[^\p{L}\p{N}\s]+/gu, " ")
       .replace(/\s+/g, " ")
       .trim();
   }
