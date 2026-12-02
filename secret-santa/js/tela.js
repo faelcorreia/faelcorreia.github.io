@@ -13,14 +13,21 @@
     module.exports = fabrica(
       require("./criptografia.js"),
       require("./sorteio.js"),
+      require("./transporte.js"),
       require("./estado.js")
     );
   } else {
-    raiz.Tela = fabrica(raiz.Criptografia, raiz.Sorteio, raiz.Estado);
+    raiz.Tela = fabrica(
+      raiz.Criptografia,
+      raiz.Sorteio,
+      raiz.Transporte,
+      raiz.Estado
+    );
   }
 })(typeof globalThis !== "undefined" ? globalThis : this, function (
   Criptografia,
   Sorteio,
+  Transporte,
   Estado
 ) {
   var estado = Estado.carregar();
@@ -839,14 +846,13 @@
     var chaveAtual = guardada;
     var lembrar;
 
-    fragmento.appendChild(
-      paragrafo(
-        modo === "gerar"
-          ? "Gere a sua chave neste aparelho. Envie só a chave pública para quem organiza e guarde a privada."
-          : "Cole a sua chave privada para abrir o resultado. O link já traz o código.",
-        "introducao"
-      )
+    var intro = paragrafo(
+      modo === "gerar"
+        ? "Gere a sua chave neste aparelho. Envie só a chave pública para quem organiza e guarde a privada."
+        : "Cola a sua chave privada pra ver quem você tirou.",
+      "introducao"
     );
+    fragmento.appendChild(intro);
 
     var avisoSuporte = status();
     fragmento.appendChild(avisoSuporte);
@@ -1038,31 +1044,67 @@
       atributos: { spellcheck: "false", rows: "5", autocapitalize: "characters" }
     });
     var statusVer = status();
-    var caixaResultado = criar("div", {
-      classe: "resultado",
+    var viradaResultado = paragrafo("", "rotulo");
+    var nomeResultado = criar("p", { classe: "nome-tirado", texto: "" });
+    var caixaResultado = criar("section", {
+      classe: "cartao resultado-nome",
       hidden: true,
       aria: { live: "polite" }
     }, [
-      paragrafo("RESULTADO", "rotulo"),
-      criar("p", { classe: "texto-resultado", texto: "" })
+      viradaResultado,
+      paragrafo("VOCÊ TIROU", "rotulo"),
+      nomeResultado,
+      botao("Abrir com outra chave", function () {
+        mostrarFormulario();
+      }, "secundario")
     ]);
+
+    // O nome é a primeira coisa da página. O formulário só aparece quando
+    // falta a chave (ou quando a pessoa pede para usar outra).
+    function mostrarFormulario() {
+      cartaoResultado.hidden = false;
+      intro.hidden = false;
+    }
+    function mostrarNome(texto) {
+      var lido = Transporte.lerTextoPlano(texto);
+      viradaResultado.textContent = lido ? "AMIGO OCULTO " + lido.virada : "AMIGO OCULTO";
+      nomeResultado.textContent = lido ? lido.nome : texto;
+      caixaResultado.hidden = false;
+      cartaoResultado.hidden = true;
+      intro.hidden = true;
+      if (typeof window !== "undefined") {
+        window.scrollTo(0, 0);
+      }
+    }
     var botaoVer = botao("Ver", verResultado, "secundario");
 
     cartaoResultado.appendChild(titulo(2, "Ver quem eu tirei"));
-    cartaoResultado.appendChild(
-      campo(
-        "codigo",
-        "CÓDIGO",
-        campoCarga,
-        "O link que chegou no WhatsApp traz este código depois do #."
-      )
+    var campoDoCodigo = campo(
+      "codigo",
+      "CÓDIGO",
+      campoCarga,
+      "O link que chegou no WhatsApp traz este código depois do #."
     );
-    cartaoResultado.appendChild(
-      campo("chave-privada-recebida", "SUA CHAVE PRIVADA", campoChavePrivada)
+    var campoDaChave = campo(
+      "chave-privada-recebida",
+      "SUA CHAVE PRIVADA",
+      campoChavePrivada
     );
+    if (cargaInicial) {
+      // O link já trouxe o código: a chave vem primeiro e o código fica recolhido.
+      cartaoResultado.appendChild(campoDaChave);
+      cartaoResultado.appendChild(
+        criar("details", { classe: "detalhes" }, [
+          criar("summary", { texto: "Código do link (já veio preenchido)" }),
+          campoDoCodigo
+        ])
+      );
+    } else {
+      cartaoResultado.appendChild(campoDoCodigo);
+      cartaoResultado.appendChild(campoDaChave);
+    }
     cartaoResultado.appendChild(botaoVer);
     cartaoResultado.appendChild(statusVer);
-    cartaoResultado.appendChild(caixaResultado);
     cartaoResultado.appendChild(
       paragrafo(
         "A chave privada não sai do seu aparelho. Nada é enviado para nenhum servidor.",
@@ -1095,10 +1137,10 @@
           campoCarga.value,
           campoChavePrivada.value
         );
-        caixaResultado.querySelector(".texto-resultado").textContent = texto;
-        caixaResultado.hidden = false;
+        mostrarNome(texto);
         definirStatus(statusVer, "", false);
       } catch (erro) {
+        mostrarFormulario();
         if (erro && erro.codigo === "malformado") {
           definirStatus(statusVer, "O link ou o código está incompleto.", true);
         } else if (erro && erro.codigo === "sem-suporte") {
@@ -1152,8 +1194,15 @@
       )
     );
 
-    if (modo !== "gerar" && cargaInicial && guardada && guardada.privada) {
-      setTimeout(verResultado, 0);
+    // Com a chave já guardada neste navegador, o nome abre sozinho: o formulário
+    // nem aparece (só volta se a chave guardada não abrir esta mensagem).
+    if (modo !== "gerar") {
+      fragmento.insertBefore(caixaResultado, fragmento.firstChild);
+      if (cargaInicial && guardada && guardada.privada) {
+        cartaoResultado.hidden = true;
+        intro.hidden = true;
+        setTimeout(verResultado, 0);
+      }
     }
 
     return fragmento;

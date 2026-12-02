@@ -22,7 +22,7 @@
   }
 })(typeof globalThis !== "undefined" ? globalThis : this, function (Criptografia) {
   var PARAGRAFO_PADRAO =
-    "Seu resultado está trancado com criptografia de chave pública: a sua mensagem foi trancada com a chave pública que você me mandou. O site não mostra o resultado a ninguém, e combinamos que eu não vou olhar. Essa chave pública pode ser enviada no grupo sem nenhum risco: ela só tranca, não abre nada. Só a sua chave privada, que ficou com você, destranca. Abra o link abaixo: se ele pedir uma chave, cole a sua chave privada e o nome aparece. Ninguém vê a resposta sem ela, e eu combinei de não olhar. Depois da troca, o código e os resultados ficam públicos para auditoria.";
+    "É só abrir. Se o seu navegador já tiver a sua chave privada, o nome aparece na hora. Se não, ele pede: cola a chave privada que você salvou.";
 
   function ErroTransporte(mensagem) {
     var erro = new Error(mensagem);
@@ -50,19 +50,14 @@
     var virada = opcoes.virada;
     var paragrafo = opcoes.paragrafo || PARAGRAFO_PADRAO;
     var link = montarLink(opcoes.urlDoApp, opcoes.carga);
-    return (
-      "AMIGO OCULTO " +
-      virada +
-      "\n\n" +
-      paragrafo +
-      "\n\n" +
-      "LINK\n" +
-      link +
-      "\n\n" +
-      "O QUE FAZER\n" +
-      "1. Abra o link.\n" +
-      "2. Se a página pedir uma chave, cole a SUA chave privada, a que você salvou. Ela não sai do seu aparelho.\n"
-    );
+    return "Oi! Seu amigo oculto de " + virada + " tá aqui:\n\n" + link + "\n\n" + paragrafo + "\n";
+  }
+
+  // Lê o texto que a mensagem abre e separa a virada do nome. Devolve null se
+  // o texto não tiver o formato conhecido; a tela mostra o texto como veio.
+  function lerTextoPlano(texto) {
+    var achado = /^AMIGO OCULTO (\d{4}-\d{4})\nVOCE TIROU: (.+)$/.exec(String(texto));
+    return achado ? { virada: achado[1], nome: achado[2] } : null;
   }
 
   async function resumoCarga(carga) {
@@ -114,6 +109,7 @@
     PARAGRAFO_PADRAO: PARAGRAFO_PADRAO,
     ErroTransporte: ErroTransporte,
     textoPlano: textoPlano,
+    lerTextoPlano: lerTextoPlano,
     montarLink: montarLink,
     montarMensagem: montarMensagem,
     resumoCarga: resumoCarga,

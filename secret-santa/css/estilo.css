@@ -522,14 +522,6 @@ textarea {
   accent-color: var(--ouro);
 }
 
-.resultado {
-  margin-top: 1rem;
-  padding: 1rem;
-  background: var(--superficie-2);
-  border: 1px solid var(--ouro);
-  border-radius: 10px;
-}
-
 .rotulo {
   margin: 0 0 0.35rem;
   color: var(--ouro);
@@ -538,12 +530,16 @@ textarea {
   letter-spacing: 0.08em;
 }
 
-.texto-resultado {
-  margin: 0;
-  white-space: pre-line;
-  font-size: 1.4rem;
+.resultado-nome {
+  border-color: var(--ouro);
+  text-align: center;
+}
+
+.nome-tirado {
+  margin: 0.25rem 0 1rem;
+  font-size: 2.6rem;
   font-weight: 800;
-  line-height: 1.3;
+  line-height: 1.15;
   overflow-wrap: anywhere;
 }
 
