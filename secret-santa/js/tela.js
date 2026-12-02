@@ -635,9 +635,11 @@
                 return;
               }
               try {
-                Estado.excluirGrupo(estado, grupo.id);
+                var recomecou = Estado.excluirGrupo(estado, grupo.id);
                 salvar();
-                avisoGlobal = "Grupo excluído.";
+                avisoGlobal = recomecou
+                  ? "Grupo excluído. Não sobrou nenhum, então o app voltou ao começo, com um grupo vazio."
+                  : "Grupo excluído.";
                 irPara("#/grupos");
               } catch (erro) {
                 mostrarErro(statusGrupo, erro);
@@ -1047,6 +1049,14 @@
       }
       if (!campoChavePrivada.value.trim()) {
         definirStatus(statusVer, "Cole a sua chave privada para abrir.", false);
+        return;
+      }
+      if (Criptografia.classificarChave(campoChavePrivada.value) === "publica") {
+        definirStatus(
+          statusVer,
+          "Essa é a chave PÚBLICA, a que você mandou para o grupo. Para abrir, cole a chave PRIVADA, a longa (77 caracteres), que você salvou.",
+          true
+        );
         return;
       }
       definirStatus(statusVer, "Abrindo...", false);
@@ -1609,6 +1619,13 @@
       mapaStatus[item.nome] = item;
     });
     var conferencia = Estado.podeSortear(edicao);
+    var semChave = statusChaves
+      .filter(function (item) {
+        return !item.recebida;
+      })
+      .map(function (item) {
+        return item.nome;
+      });
 
     fragmento.appendChild(
       criar("section", { classe: "cartao regras-tabuleiro" }, [
@@ -1661,11 +1678,11 @@
       secaoParticipantes.appendChild(
         paragrafo(conferencia.motivo, "aviso-perigo")
       );
-    } else if (conferencia.faltando.length > 0) {
+    } else if (semChave.length > 0) {
       secaoParticipantes.appendChild(
         paragrafo(
-          "Dá para sortear já: a mensagem de quem ainda não mandou a chave (" +
-            conferencia.faltando.join(", ") +
+          "Dá para sortear já: a chave não entra no sorteio. A mensagem de quem ainda não mandou a chave (" +
+            semChave.join(", ") +
             ") sai depois, assim que você colar a chave aqui na edição sorteada.",
           "dica"
         )
@@ -1717,10 +1734,10 @@
         !(await confirmar(
           "Sortear a virada " +
             edicao.virada +
-            " agora? Depois de sortear, as mensagens ficam travadas." +
-            (conferencia.faltando.length > 0
+            " agora? Depois de sortear, o resultado não muda." +
+            (semChave.length > 0
               ? " Sem chave ainda: " +
-                conferencia.faltando.join(", ") +
+                semChave.join(", ") +
                 ". A mensagem dessas pessoas sai depois, quando a chave chegar."
               : ""),
           { titulo: "Sortear agora?", confirmar: "Sortear" }
@@ -1736,11 +1753,18 @@
         var resultado = await Sorteio.sortear({
           semente: semente,
           participantes: edicao.participantes,
-          chaves: edicao.chaves,
           regra: "ultima",
           virada: edicao.virada,
-          mapasAnteriores: mapas,
-          permitirSemChave: true
+          mapasAnteriores: mapas
+        });
+        // O sorteio já está feito e não sabe de chave. A entrega é à parte:
+        // tranca a mensagem de quem já mandou a chave.
+        var entrega = await Transporte.cifrarMensagens({
+          participantes: edicao.participantes,
+          chaves: edicao.chaves,
+          mapa: resultado.mapa,
+          semente: semente,
+          virada: edicao.virada
         });
         // A semente nunca fica em claro no navegador: é trancada com a chave de
         // proteção do sorteador antes de gravar. Confere que abre antes de seguir.
@@ -1758,7 +1782,7 @@
         Estado.registrarSorteioDaEdicao(edicao, {
           semente: semente,
           sementeTrancada: sementeTrancada,
-          cargas: resultado.cargas,
+          cargas: entrega.cargas,
           historicoUsado: Estado.historicoUsadoParaRegra("ultima", mapas)
         });
         salvar();
@@ -1815,7 +1839,7 @@
           async function () {
             try {
               definirStatus(statusChave, "Gerando a mensagem...", false);
-              await Estado.completarMensagem(estado, edicao, nome, campoChave.value);
+              await Estado.gerarMensagem(estado, edicao, nome, campoChave.value);
               if (pessoaGrupo && !pessoaGrupo.chavePublica) {
                 Estado.atualizarChavePessoa(estado, nome, campoChave.value);
               }
@@ -1829,6 +1853,59 @@
         )
       ]),
       statusChave
+    ]);
+  }
+
+  // Pessoa que perdeu a chave privada: manda outra chave pública e só a
+  // mensagem dela é refeita. O sorteio e as mensagens das outras pessoas não
+  // mudam. O link antigo dela deixa de ser o que vale.
+  function blocoTrocarChave(edicao, nome) {
+    var statusTroca = status("troca-chave");
+    var campoChave = criar("textarea", {
+      classe: "chave",
+      id: "troca-chave-" + nome.replace(/\s+/g, "-").toLowerCase(),
+      placeholder: "Cole aqui a NOVA chave pública de " + nome,
+      atributos: { rows: "2", spellcheck: "false" }
+    });
+    return criar("details", { classe: "detalhes" }, [
+      criar("summary", { texto: "Perdeu a chave privada? Refazer a mensagem" }),
+      paragrafo(
+        "Cole a nova chave pública. O sorteio não muda: só a mensagem de " +
+          nome +
+          " é refeita. Envie o link novo; o antigo não abre com a chave nova.",
+        "dica"
+      ),
+      campoChave,
+      criar("div", { classe: "acoes" }, [
+        botao(
+          "Refazer mensagem",
+          async function () {
+            try {
+              if (
+                !(await confirmar(
+                  "Refazer a mensagem de " + nome + " com a chave nova?",
+                  { titulo: "Refazer mensagem?", confirmar: "Refazer" }
+                ))
+              ) {
+                return;
+              }
+              definirStatus(statusTroca, "Refazendo a mensagem...", false);
+              await Estado.gerarMensagem(estado, edicao, nome, campoChave.value);
+              try {
+                Estado.atualizarChavePessoa(estado, nome, campoChave.value);
+              } catch (erro) {
+                // O cadastro do grupo é só para as próximas edições.
+              }
+              salvar();
+              renderizar(true);
+            } catch (erro) {
+              mostrarErro(statusTroca, erro);
+            }
+          },
+          "secundario"
+        )
+      ]),
+      statusTroca
     ]);
   }
 
@@ -1854,7 +1931,7 @@
     fragmento.appendChild(
       criar("section", { classe: "cartao" }, [
         paragrafo(
-          "Esta edição já foi sorteada. As mensagens estão prontas e não podem ser refeitas.",
+          "Esta edição já foi sorteada e o resultado não muda. Só a mensagem de cada pessoa pode ser refeita, se ela trocar de chave.",
           "destaque"
         ),
         paragrafo(
@@ -1898,9 +1975,9 @@
               "Copiar mensagem",
               function () {
                 copiar(
-                  Sorteio.montarMensagem({
+                  Transporte.montarMensagem({
                     virada: edicao.virada,
-                    paragrafo: Sorteio.PARAGRAFO_PADRAO,
+                    paragrafo: Transporte.PARAGRAFO_PADRAO,
                     urlDoApp: urlParaLinks(),
                     carga: carga
                   }),
@@ -1912,12 +1989,13 @@
             botao(
               "Copiar link",
               function () {
-                copiar(Sorteio.montarLink(urlParaLinks(), carga), statusCopia);
+                copiar(Transporte.montarLink(urlParaLinks(), carga), statusCopia);
               },
               "secundario"
             )
           ]),
           statusCopia,
+          blocoTrocarChave(edicao, nome),
           criar("details", { classe: "detalhes" }, [
             criar("summary", { texto: "Código da mensagem" }),
             criar("textarea", {

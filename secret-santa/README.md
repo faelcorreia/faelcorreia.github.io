@@ -14,7 +14,8 @@ Não é preciso instalar nada nem rodar comando de build. O site é composto por
 - `index.html`: a página e o conteúdo do Método.
 - `css/estilo.css`: o visual.
 - `js/criptografia.js`: as contas de chaves e de mensagens trancadas.
-- `js/sorteio.js`: o sorteio, as regras, a contagem de possibilidades e o texto da mensagem.
+- `js/sorteio.js`: o sorteio, as regras e a contagem de possibilidades. Não conhece chave nem mensagem.
+- `js/transporte.js`: a entrega do resultado: tranca a mensagem de cada pessoa com a chave pública dela e monta o link e o texto. Refazer a chave de alguém muda só a mensagem dessa pessoa.
 - `js/estado.js`: o grupo, as edições, o histórico manual e o backup.
 - `js/tela.js`: as telas e a navegação.
 - `manifest.webmanifest`: o manifesto do PWA.

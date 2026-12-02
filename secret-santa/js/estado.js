@@ -19,14 +19,16 @@
   if (typeof module === "object" && module.exports) {
     module.exports = fabrica(
       require("./criptografia.js"),
-      require("./sorteio.js")
+      require("./sorteio.js"),
+      require("./transporte.js")
     );
   } else {
-    raiz.Estado = fabrica(raiz.Criptografia, raiz.Sorteio);
+    raiz.Estado = fabrica(raiz.Criptografia, raiz.Sorteio, raiz.Transporte);
   }
 })(typeof globalThis !== "undefined" ? globalThis : this, function (
   Criptografia,
-  Sorteio
+  Sorteio,
+  Transporte
 ) {
   var CHAVE_ARMAZENAMENTO = "relevador-amigo-oculto";
   var CHAVE_PARTICIPANTE = "relevador-amigo-oculto-chave";
@@ -767,6 +769,23 @@
     return achou;
   }
 
+  // Confere que o que foi colado é uma chave PÚBLICA e diz com todas as letras
+  // quando é outra coisa. Colar a privada aqui entrega o segredo da pessoa ao
+  // organizador, então o aviso manda gerar um par novo.
+  function exigirChavePublica(chave) {
+    var tipo = Criptografia.classificarChave(chave);
+    exigir(
+      tipo !== "privada",
+      "Essa é a chave PRIVADA, e ela nunca vai aqui. Aqui só entra a chave PÚBLICA (52 caracteres). Como a privada foi colada, apague-a e peça um par novo de chaves."
+    );
+    var analise = Criptografia.analisarChavePublica(chave);
+    exigir(
+      analise,
+      "Chave pública inválida. Confira se copiou os 52 caracteres, sem cortar nem acrescentar nada."
+    );
+    return analise;
+  }
+
   function atualizarChavePessoa(estado, nome, chave) {
     var amigo = estado.amigoOculto;
     var pessoa = amigo.pessoas.find(function (item) {
@@ -778,11 +797,7 @@
       garantirEdicaoAtual(estado);
       return "";
     }
-    var analise = Criptografia.analisarChavePublica(chave);
-    exigir(
-      analise,
-      "Chave pública inválida. Confira se copiou os 52 caracteres."
-    );
+    var analise = exigirChavePublica(chave);
     var chaves = {};
     amigo.pessoas.forEach(function (item) {
       if (item.chavePublica) {
@@ -888,50 +903,18 @@
     if (edicao.participantes.length < 2) {
       return {
         ok: false,
-        faltando: [],
-        invalidas: [],
         motivo: "É preciso pelo menos 2 participantes para sortear."
-      };
-    }
-    var faltando = [];
-    var invalidas = [];
-    var vistas = new Map();
-    edicao.participantes.forEach(function (nome) {
-      var valor = edicao.chaves[nome] || "";
-      if (!valor) {
-        faltando.push(nome);
-        return;
-      }
-      var analise = Criptografia.analisarChavePublica(valor);
-      if (!analise) {
-        invalidas.push(nome);
-        return;
-      }
-      if (vistas.has(analise.base32)) {
-        invalidas.push(nome + " (mesma chave de " + vistas.get(analise.base32) + ")");
-        return;
-      }
-      vistas.set(analise.base32, nome);
-    });
-    if (invalidas.length > 0) {
-      return {
-        ok: false,
-        faltando: faltando,
-        invalidas: invalidas,
-        motivo: "Confira as chaves de: " + invalidas.join(", ") + "."
       };
     }
     if (Sorteio.REGRAS.indexOf(edicao.regra) === -1) {
       return {
         ok: false,
-        faltando: [],
-        invalidas: [],
         motivo: "Escolha uma regra de repetição."
       };
     }
-    // Quem ainda não mandou a chave não impede o sorteio: a mensagem dela sai
-    // depois, quando a chave chegar (ver completarMensagem).
-    return { ok: true, faltando: faltando, invalidas: [], motivo: "" };
+    // Chave pública não entra aqui: o sorteio não depende dela. Quem ainda não
+    // mandou a chave fica sem mensagem, e ela sai depois (ver gerarMensagem).
+    return { ok: true, motivo: "" };
   }
 
   function separarLinhaDePares(linha) {
@@ -1215,21 +1198,19 @@
     return edicao;
   }
 
-  // Depois do sorteio, gera a mensagem de quem ainda não tinha mandado a chave.
-  // Reabre a semente (trancada com a chave de proteção), refaz o mapa e tranca
-  // só a mensagem dessa pessoa. O resultado não é mostrado nem guardado.
-  async function completarMensagem(estado, edicao, nome, chave, chaveSorteador) {
+  // Depois do sorteio, gera a mensagem de uma pessoa com a chave pública dela:
+  // seja quem não tinha mandado a chave, seja quem perdeu a chave privada e
+  // mandou outra. Reabre a semente (trancada com a chave de proteção), refaz o
+  // mapa e tranca só a mensagem dessa pessoa. O sorteio não muda e as mensagens
+  // das outras pessoas continuam valendo. O resultado não é mostrado nem
+  // guardado.
+  async function gerarMensagem(estado, edicao, nome, chave, chaveSorteador) {
     exigir(edicao.sorteadoEm, "A edição " + edicao.virada + " ainda não foi sorteada.");
     exigir(
       edicao.participantes.indexOf(nome) !== -1,
       nome + " não participa da edição " + edicao.virada + "."
     );
-    exigir(!edicao.payloads[nome], "A mensagem de " + nome + " já foi feita.");
-    var analise = Criptografia.analisarChavePublica(chave);
-    exigir(
-      analise,
-      "Chave pública inválida. Confira se copiou os 52 caracteres."
-    );
+    var analise = exigirChavePublica(chave);
     var repetida = outraPessoaComChave(edicao.chaves, nome, analise.base32);
     exigir(
       !repetida,
@@ -1250,7 +1231,7 @@
       circular: edicao.circular === true,
       mapasAnteriores: mapasDeHistoricoUsado(edicao.historicoUsado)
     });
-    var carga = await Sorteio.cifrarMensagem({
+    var carga = await Transporte.cifrarMensagem({
       chave: analise.base32,
       mapa: mapa,
       nome: nome,
@@ -1401,13 +1382,23 @@
     estado.ativo = id;
   }
 
-  function excluirGrupo(estado, id) {
+  // Pode apagar todos os grupos. O app sempre lê o grupo ativo, então, se o
+  // último for apagado, volta o estado inicial: um grupo vazio, sem pessoas,
+  // chaves nem edições. Devolve true quando isso acontece.
+  function excluirGrupo(estado, id, data) {
     exigir(estado.grupos[id], "O grupo não existe.");
-    exigir(Object.keys(estado.grupos).length > 1, "É preciso manter pelo menos um grupo.");
     delete estado.grupos[id];
+    if (Object.keys(estado.grupos).length === 0) {
+      var novoId = novoIdDeGrupo(estado.grupos);
+      estado.grupos[novoId] = grupoVazio();
+      garantirEdicaoDoGrupo(estado.grupos[novoId], data);
+      estado.ativo = novoId;
+      return true;
+    }
     if (estado.ativo === id) {
       estado.ativo = listarGrupos(estado)[0].id;
     }
+    return false;
   }
 
   return {
@@ -1447,7 +1438,7 @@
     statusChavesDoGrupo: statusChavesDoGrupo,
     statusChavesDaEdicao: statusChavesDaEdicao,
     podeSortear: podeSortear,
-    completarMensagem: completarMensagem,
+    gerarMensagem: gerarMensagem,
     analisarParesHistoricos: analisarParesHistoricos,
     formatarParesHistoricos: formatarParesHistoricos,
     adicionarHistoricoManual: adicionarHistoricoManual,

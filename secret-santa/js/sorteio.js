@@ -7,8 +7,11 @@
  * aparelho. A mesma semente e as mesmas pessoas sempre produzem o mesmo
  * sorteio. É por isso que dá para conferir depois. Quem guarda a semente
  * consegue refazer o sorteio e ver os pares: ela fica só no aparelho de quem
- * organiza, e o grupo combina que o organizador não olha. Para abrir a própria
- * mensagem, cada pessoa precisa da chave privada.
+ * organiza, e o grupo combina que o organizador não olha.
+ *
+ * Esta parte não sabe nada de chave pública, de mensagem nem de link: ela só
+ * decide quem tira quem. Entregar o resultado a cada pessoa é do transporte.js,
+ * que recebe o mapa pronto e tranca a mensagem com a chave dela.
  *
  * O embaralhamento é aleatório e sem filtro. Depois ele só é validado: ninguém
  * tira a si mesmo, nenhum par repete a última edição cadastrada e o resultado
@@ -21,17 +24,14 @@
 
 (function (raiz, fabrica) {
   if (typeof module === "object" && module.exports) {
-    module.exports = fabrica(require("./criptografia.js"));
+    module.exports = fabrica();
   } else {
-    raiz.Sorteio = fabrica(raiz.Criptografia);
+    raiz.Sorteio = fabrica();
   }
-})(typeof globalThis !== "undefined" ? globalThis : this, function (Criptografia) {
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
   var MAX_TENTATIVAS = 10000;
   var MAX_NOME = 60;
   var REGRAS = ["ultima", "todas"];
-
-  var PARAGRAFO_PADRAO =
-    "Seu resultado está trancado com criptografia de chave pública: a sua mensagem foi trancada com a chave pública que você me mandou. O site não mostra o resultado a ninguém, e combinamos que eu não vou olhar. Essa chave pública pode ser enviada no grupo sem nenhum risco: ela só tranca, não abre nada. Só a sua chave privada, que ficou com você, destranca. Abra o link abaixo: se ele pedir uma chave, cole a sua chave privada e o nome aparece. Ninguém vê a resposta sem ela, e eu combinei de não olhar. Depois da troca, o código e os resultados ficam públicos para auditoria.";
 
   function ErroSorteio(mensagem) {
     var erro = new Error(mensagem);
@@ -51,13 +51,6 @@
       .trim();
   }
 
-  // A virada entra no texto cifrado: assim um link de outro ano, aberto com
-  // a mesma chave, mostra a virada certa e não é confundido com o atual.
-  // O nome tem no máximo MAX_NOME caracteres, para a carga caber no bloco fixo.
-  function textoPlano(nome, virada) {
-    return "AMIGO OCULTO " + virada + "\nVOCE TIROU: " + nome;
-  }
-
   // Diz qual é a virada de agora. De julho em diante, a virada é ano-ano+1;
   // de janeiro a junho, ainda é a virada que começou no ano anterior.
   function viradaAtual(data) {
@@ -74,29 +67,37 @@
     return /^\d{4}-\d{4}$/.test(String(valor || ""));
   }
 
-  function montarLink(urlDoApp, carga) {
-    var base = String(urlDoApp === null || urlDoApp === undefined ? "" : urlDoApp)
-      .replace(/#.*$/, "")
-      .replace(/\/+$/, "");
-    return base + "#" + carga;
+  // O sorteio só precisa de HMAC-SHA256 sobre a semente. Fica aqui, e não no
+  // módulo de criptografia, para o sorteio não depender de nada de chaves.
+  function hexParaOctetos(texto) {
+    var limpo = String(texto === null || texto === undefined ? "" : texto)
+      .replace(/\s+/g, "")
+      .toLowerCase();
+    if (!/^[0-9a-f]+$/.test(limpo) || limpo.length % 2 !== 0) {
+      throw ErroSorteio("A semente do sorteio está inválida.");
+    }
+    var saida = new Uint8Array(limpo.length / 2);
+    var indice;
+    for (indice = 0; indice < saida.length; indice += 1) {
+      saida[indice] = parseInt(limpo.slice(indice * 2, indice * 2 + 2), 16);
+    }
+    return saida;
   }
 
-  function montarMensagem(opcoes) {
-    var virada = opcoes.virada;
-    var paragrafo = opcoes.paragrafo || PARAGRAFO_PADRAO;
-    var link = montarLink(opcoes.urlDoApp, opcoes.carga);
-    return (
-      "AMIGO OCULTO " +
-      virada +
-      "\n\n" +
-      paragrafo +
-      "\n\n" +
-      "LINK\n" +
-      link +
-      "\n\n" +
-      "O QUE FAZER\n" +
-      "1. Abra o link.\n" +
-      "2. Se a página pedir uma chave, cole a SUA chave privada, a que você salvou. Ela não sai do seu aparelho.\n"
+  async function hmacSha256(chave, mensagem) {
+    var chaveImportada = await globalThis.crypto.subtle.importKey(
+      "raw",
+      chave,
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    );
+    return new Uint8Array(
+      await globalThis.crypto.subtle.sign(
+        "HMAC",
+        chaveImportada,
+        new TextEncoder().encode(mensagem)
+      )
     );
   }
 
@@ -199,7 +200,7 @@
       throw ErroSorteio("Há nomes repetidos na lista de participantes.");
     }
 
-    var octetosSemente = Criptografia.hexParaOctetos(semente);
+    var octetosSemente = hexParaOctetos(semente);
     if (octetosSemente.length !== 32) {
       throw ErroSorteio("A semente do sorteio está inválida.");
     }
@@ -209,10 +210,7 @@
     for (tentativa = 0; tentativa < MAX_TENTATIVAS; tentativa += 1) {
       var resumos = await Promise.all(
         participantes.map(function (nome) {
-          return Criptografia.hmacSha256(
-            octetosSemente,
-            tentativa + ":" + nome
-          );
+          return hmacSha256(octetosSemente, tentativa + ":" + nome);
         })
       );
       var indices = participantes.map(function (_, indice) {
@@ -239,63 +237,14 @@
     );
   }
 
-  async function resumoCarga(carga) {
-    var octetos = new TextEncoder().encode(carga);
-    return Criptografia.codificarBase32(
-      await Criptografia.resumoSha256(octetos)
-    );
-  }
-
-  // Tranca a mensagem de uma pessoa com a chave pública dela. É determinística
-  // (a semente e o nome fixam a chave efêmera e o nonce), então a mensagem de
-  // quem mandou a chave depois do sorteio sai igual à que sairia no sorteio.
-  async function cifrarMensagem(opcoes) {
-    if (!opcoes.chave) {
-      throw ErroSorteio("Falta a chave pública de " + opcoes.nome + ".");
-    }
-    return Criptografia.criptografarPara({
-      chavePublica: opcoes.chave,
-      texto: textoPlano(opcoes.mapa[opcoes.nome], opcoes.virada),
-      semente: opcoes.semente,
-      nome: opcoes.nome
-    });
-  }
-
-  // Faz o sorteio e tranca a mensagem de cada pessoa que já mandou a chave. Quem
-  // ainda não mandou fica sem mensagem; ela é feita depois, com a mesma semente.
-  // O mapa de quem tirou quem é devolvido para a tela montar as mensagens, mas
-  // não é guardado.
+  // Faz o sorteio e devolve só quem tirou quem. Não recebe chave nem gera
+  // mensagem: o mapa vai para o transporte.js, que cuida da entrega. O mapa não
+  // é guardado; a semente basta para refazê-lo.
   async function sortear(opcoes) {
     if (!opcoes.virada) {
       throw ErroSorteio("Falta a virada do sorteio.");
     }
-    var mapa = await derivarMapa(opcoes);
-    var cargas = {};
-    var resumos = {};
-    var indice;
-
-    for (
-      indice = 0;
-      indice < opcoes.participantes.length;
-      indice += 1
-    ) {
-      var nome = opcoes.participantes[indice];
-      var chave = opcoes.chaves[nome];
-      if (!chave && opcoes.permitirSemChave) {
-        continue;
-      }
-      var carga = await cifrarMensagem({
-        chave: chave,
-        mapa: mapa,
-        nome: nome,
-        semente: opcoes.semente,
-        virada: opcoes.virada
-      });
-      cargas[nome] = carga;
-      resumos[nome] = await resumoCarga(carga);
-    }
-
-    return { mapa: mapa, cargas: cargas, resumos: resumos };
+    return { mapa: await derivarMapa(opcoes) };
   }
 
   // Conta exatamente quantos sorteios válidos existem: círculos únicos que
@@ -410,21 +359,15 @@
   return {
     MAX_TENTATIVAS: MAX_TENTATIVAS,
     REGRAS: REGRAS,
-    PARAGRAFO_PADRAO: PARAGRAFO_PADRAO,
     ErroSorteio: ErroSorteio,
     MAX_NOME: MAX_NOME,
     normalizarNome: normalizarNome,
-    textoPlano: textoPlano,
     viradaAtual: viradaAtual,
     viradaValida: viradaValida,
-    montarLink: montarLink,
-    montarMensagem: montarMensagem,
     selecionarMapas: selecionarMapas,
     paresProibidos: paresProibidos,
     derivarMapa: derivarMapa,
     contarSorteios: contarSorteios,
-    cifrarMensagem: cifrarMensagem,
-    sortear: sortear,
-    resumoCarga: resumoCarga
+    sortear: sortear
   };
 });

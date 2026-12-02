@@ -604,6 +604,18 @@
     }
   }
 
+  // Diz o que uma linha colada é: "publica", "privada" ou "invalida". Serve
+  // para avisar quem colou a chave no campo errado, o erro mais comum.
+  function classificarChave(valor) {
+    if (analisarChavePublica(valor)) {
+      return "publica";
+    }
+    if (analisarChavePrivada(valor)) {
+      return "privada";
+    }
+    return "invalida";
+  }
+
   return {
     normalizarBase32: normalizarBase32,
     codificarBase32: codificarBase32,
@@ -627,6 +639,7 @@
     trancarComChave: trancarComChave,
     abrirComChave: abrirComChave,
     analisarChavePublica: analisarChavePublica,
-    analisarChavePrivada: analisarChavePrivada
+    analisarChavePrivada: analisarChavePrivada,
+    classificarChave: classificarChave
   };
 });
