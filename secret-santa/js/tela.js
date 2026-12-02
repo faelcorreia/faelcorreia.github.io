@@ -1957,7 +1957,7 @@
     return criar("section", { classe: "cartao" }, [
       titulo(2, "Chave de proteção do sorteador"),
       paragrafo(
-        "Ela tranca o resultado dos sorteios neste navegador, para ninguém ver sem querer. O aplicativo não tem tela para abrir o resultado de uma edição protegida: para conferir, use o backup fora do aplicativo.",
+        "Ela tranca o resultado dos sorteios neste navegador, só para ninguém ver sem querer. Não é proteção contra quem quiser de propósito: a chave fica neste navegador e vai dentro do backup. O aplicativo não tem tela para abrir o resultado de uma edição protegida; para conferir, use o backup fora do aplicativo. Baixe o backup depois de cada sorteio: sem a chave, a edição protegida não abre mais.",
         "dica"
       ),
       linhaEstado,

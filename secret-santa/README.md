@@ -145,3 +145,14 @@ para não repetir a última edição no sorteio seguinte. A aba Backup baixa tud
 `secret-santa-backup.json` (estado dos grupos, sementes trancadas e a chave de proteção). Para auditar,
 abra o arquivo fora do aplicativo: `node ferramentas/auditar-backup.mjs secret-santa-backup.json
 [--mostrar]`. Quem tiver o arquivo consegue ver os pares, então guarde com cuidado.
+
+### O que essa proteção é e o que não é
+
+- **É** uma trava contra ver o resultado **sem querer**: abrir o armazenamento do navegador, o console ou
+  o arquivo de relance não mostra quem tirou quem.
+- **Não é** proteção contra alguém que queira de propósito. A chave fica no mesmo navegador e vai dentro do
+  `secret-santa-backup.json`, então quem tiver acesso ao navegador ou ao arquivo consegue abrir os
+  sorteios. A garantia contra o sorteador continua sendo o combinado do grupo e a conferência depois da
+  troca.
+- Perder a chave (limpar o navegador sem ter o backup) torna as edições protegidas ilegíveis para o app e
+  para a auditoria. Baixe o backup depois de cada sorteio.
