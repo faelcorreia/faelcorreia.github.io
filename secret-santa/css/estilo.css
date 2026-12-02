@@ -993,3 +993,7 @@ textarea {
     font-size: 0.75rem;
   }
 }
+
+.mensagem-explicacao {
+  white-space: pre-wrap;
+}

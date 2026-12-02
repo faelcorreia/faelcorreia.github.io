@@ -1821,6 +1821,15 @@
       }
     }
 
+    var botaoExplicacao = document.getElementById("copiar-explicacao");
+    var textoExplicacao = document.getElementById("mensagem-explicacao");
+    var statusExplicacao = document.getElementById("status-explicacao");
+    if (botaoExplicacao && textoExplicacao && statusExplicacao) {
+      botaoExplicacao.addEventListener("click", function () {
+        copiar(textoExplicacao.textContent, statusExplicacao);
+      });
+    }
+
     abrir.addEventListener("click", abrirMetodo);
     fechar.addEventListener("click", fecharMetodo);
     fundo.addEventListener("click", function (evento) {
