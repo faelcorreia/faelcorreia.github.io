@@ -338,6 +338,7 @@
       participantes: participantes,
       chaves: chaves,
       regra: regra,
+      circular: dados.circular === true,
       semente: semente,
       payloads: payloads,
       sorteadoEm: sorteadoEm,
@@ -453,9 +454,7 @@
       });
       atual.participantes = participantes;
       atual.chaves = chaves;
-      if (Sorteio.REGRAS.indexOf(atual.regra) === -1) {
-        atual.regra = "ultima";
-      }
+      atual.regra = "ultima";
       atual.semente = "";
       atual.payloads = {};
       atual.sorteadoEm = "";
@@ -1003,6 +1002,7 @@
       semente: edicao.semente,
       participantes: edicao.participantes,
       regra: edicao.regra,
+      circular: edicao.circular === true,
       mapasAnteriores: mapasDeHistoricoUsado(edicao.historicoUsado)
     });
   }
@@ -1069,6 +1069,7 @@
   function registrarSorteioDaEdicao(edicao, dados) {
     exigir(!edicao.sorteadoEm, "Esta edição já foi sorteada.");
     edicao.semente = dados.semente;
+    edicao.circular = true;
     edicao.payloads = Object.assign({}, dados.cargas);
     edicao.sorteadoEm = new Date().toISOString();
     edicao.historicoUsado = Object.assign({}, dados.historicoUsado);

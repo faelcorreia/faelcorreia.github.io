@@ -30,7 +30,7 @@
   var registroAtualizacao = null;
   var recarregarAoAtivar = false;
   var TEXTO_REGRAS_TABULEIRO =
-    "Ninguém tira a si mesmo. Nenhum par se repete com a edição anterior (ou com todas, conforme a escolha). Cada pessoa tira exatamente uma pessoa e é tirada por exatamente uma.";
+    "Ninguém tira a si mesmo. Nenhum par se repete com a edição anterior. O resultado forma um círculo único. Cada pessoa tira exatamente uma pessoa e é tirada por exatamente uma.";
 
   function criar(tag, opcoes, filhos) {
     var elemento = document.createElement(tag);
@@ -325,8 +325,11 @@
     var partes = bruto.split("/").filter(function (parte) {
       return parte.length > 0;
     });
-    if (partes[0] === "sorteado") {
+    if (partes[0] === "sorteado" || partes[0] === "ver") {
       return { tipo: "sorteado", carga: "" };
+    }
+    if (partes[0] === "gerar") {
+      return { tipo: "gerar" };
     }
     if (partes[0] === "sorteador") {
       if (partes[1] === "edicao" && partes[2]) {
@@ -352,17 +355,53 @@
   function configurarCabecalho(rota) {
     var voltar = document.getElementById("voltar");
     var destino = "";
-    if (rota.tipo === "sorteado" || rota.tipo === "sorteador") {
+    if (
+      rota.tipo === "sorteado" ||
+      rota.tipo === "gerar" ||
+      rota.tipo === "sorteador"
+    ) {
       destino = "#/";
     } else if (rota.tipo === "edicao") {
       destino = "#/sorteador/edicoes";
     }
+    montarMenu(rota);
     if (destino) {
       voltar.href = destino;
       voltar.hidden = false;
     } else {
       voltar.hidden = true;
     }
+  }
+
+  function montarMenu(rota) {
+    var menu = document.getElementById("menu");
+    if (!menu) {
+      return;
+    }
+    var aba = rota.tipo === "sorteador" ? rota.aba : "";
+    var itens = [
+      ["#/", "Início", rota.tipo === "inicio"],
+      ["#/gerar", "Gerar chave", rota.tipo === "gerar"],
+      ["#/ver", "Ver resultado", rota.tipo === "sorteado"],
+      ["#/sorteador/pessoas", "Pessoas", aba === "pessoas"],
+      ["#/sorteador/edicoes", "Edições", aba === "edicoes"],
+      [
+        "#/sorteador/edicao/" + Sorteio.viradaAtual(),
+        "Sorteio",
+        rota.tipo === "edicao"
+      ],
+      ["#/sorteador/backup", "Backup", aba === "backup"]
+    ];
+    menu.textContent = "";
+    itens.forEach(function (item) {
+      menu.appendChild(
+        criar("a", {
+          texto: item[1],
+          atributos: { href: item[0] },
+          aria: item[2] ? { current: "page" } : {}
+        })
+      );
+    });
   }
 
   function temDados() {
@@ -466,7 +505,23 @@
           "a",
           {
             classe: "escolha",
-            atributos: { href: "#/sorteado" }
+            atributos: { href: "#/gerar" }
+          },
+          [
+            criar("span", { classe: "escolha-texto" }, [
+              criar("strong", { texto: "Quero gerar a minha chave" }),
+              criar("span", {
+                texto: "Crio a chave pública para mandar ao sorteador."
+              })
+            ]),
+            chevron()
+          ]
+        ),
+        criar(
+          "a",
+          {
+            classe: "escolha",
+            atributos: { href: "#/ver" }
           },
           [
             criar("span", { classe: "escolha-texto" }, [
@@ -498,7 +553,7 @@
     return pilha;
   }
 
-  function telaSorteado(cargaInicial) {
+  function telaSorteado(cargaInicial, modo) {
     var fragmento = document.createDocumentFragment();
     var guardada = Estado.carregarChaveParticular();
     var chaveAtual = guardada;
@@ -506,7 +561,9 @@
 
     fragmento.appendChild(
       paragrafo(
-        "Gere a sua chave neste aparelho e use a chave privada para abrir o resultado.",
+        modo === "gerar"
+          ? "Gere a sua chave neste aparelho. Envie só a chave pública para quem organiza e guarde a privada."
+          : "Cole a sua chave privada para abrir o resultado. O link já traz o código.",
         "introducao"
       )
     );
@@ -752,8 +809,27 @@
       definirBotoes();
     }
 
-    fragmento.appendChild(cartaoChave);
-    fragmento.appendChild(cartaoResultado);
+    if (modo === "gerar") {
+      fragmento.appendChild(cartaoChave);
+      fragmento.appendChild(
+        criar("p", {}, [
+          criar("a", {
+            texto: "Já recebi o link: ver quem eu tirei",
+            atributos: { href: "#/ver" }
+          })
+        ])
+      );
+    } else {
+      fragmento.appendChild(cartaoResultado);
+      fragmento.appendChild(
+        criar("p", {}, [
+          criar("a", {
+            texto: "Ainda não tenho chave: gerar a minha",
+            atributos: { href: "#/gerar" }
+          })
+        ])
+      );
+    }
     fragmento.appendChild(
       paragrafo(
         "Quer entender o que acontece por dentro? Abra o Método no topo da página.",
@@ -761,7 +837,7 @@
       )
     );
 
-    if (cargaInicial && guardada && guardada.privada) {
+    if (modo !== "gerar" && cargaInicial && guardada && guardada.privada) {
       setTimeout(verResultado, 0);
     }
 
@@ -770,27 +846,6 @@
 
   async function telaSorteador(aba) {
     var fragmento = document.createDocumentFragment();
-    var abas = [
-      ["pessoas", "Pessoas"],
-      ["edicoes", "Edições"],
-      ["backup", "Backup"]
-    ];
-    var barra = criar("nav", {
-      classe: "abas",
-      aria: { label: "Seções do sorteador" }
-    });
-    abas.forEach(function (item) {
-      var ativo = item[0] === aba;
-      barra.appendChild(
-        criar("a", {
-          texto: item[1],
-          classe: "aba" + (ativo ? " ativa" : ""),
-          atributos: { href: "#/sorteador/" + item[0] },
-          aria: ativo ? { current: "page" } : {}
-        })
-      );
-    });
-    fragmento.appendChild(barra);
     if (aba === "edicoes") {
       fragmento.appendChild(telaEdicoes());
     } else if (aba === "backup") {
@@ -1326,21 +1381,6 @@
     }
     fragmento.appendChild(secaoParticipantes);
 
-    var seletorRegra = criar("select", { classe: "seletor", id: "regra-edicao" });
-    [
-      ["ultima", "Só a última edição cadastrada"],
-      ["todas", "Todas as edições cadastradas"]
-    ].forEach(function (opcao) {
-      var item = criar("option", {
-        texto: opcao[1],
-        valor: opcao[0]
-      });
-      if (edicao.regra === opcao[0]) {
-        item.selected = true;
-      }
-      seletorRegra.appendChild(item);
-    });
-
     var contagemEl = criar("p", {
       classe: "contagem",
       texto: "Calculando...",
@@ -1365,16 +1405,6 @@
         !conferencia.ok ||
         (contagem.exato && contagem.total === 0);
     }
-
-    seletorRegra.addEventListener("change", function () {
-      try {
-        Estado.atualizarRegraDaEdicao(edicao, seletorRegra.value);
-        salvar();
-        atualizarContagem();
-      } catch (erro) {
-        mostrarErro(statusSortear, erro);
-      }
-    });
 
     async function sortear() {
       var novaConferencia = Estado.podeSortear(edicao);
@@ -1409,13 +1439,13 @@
           semente: semente,
           participantes: edicao.participantes,
           chaves: edicao.chaves,
-          regra: edicao.regra,
+          regra: "ultima",
           mapasAnteriores: mapas
         });
         Estado.registrarSorteioDaEdicao(edicao, {
           semente: semente,
           cargas: resultado.cargas,
-          historicoUsado: Estado.historicoUsadoParaRegra(edicao.regra, mapas)
+          historicoUsado: Estado.historicoUsadoParaRegra("ultima", mapas)
         });
         salvar();
         renderizar(true);
@@ -1426,11 +1456,10 @@
     }
 
     var cartaoRegra = criar("section", { classe: "cartao" }, [
-      titulo(2, "Regra e chances"),
-      campo(
-        "regra-edicao",
-        "REGRA PARA NÃO REPETIR PARES",
-        seletorRegra
+      titulo(2, "Chances"),
+      paragrafo(
+        "Não repete nenhum par da última edição cadastrada e fecha um círculo único.",
+        "dica"
       ),
       contagemEl,
       botaoSortear,
@@ -1747,7 +1776,9 @@
     try {
       var conteudo;
       if (rota.tipo === "sorteado") {
-        conteudo = telaSorteado(rota.carga || "");
+        conteudo = telaSorteado(rota.carga || "", "ver");
+      } else if (rota.tipo === "gerar") {
+        conteudo = telaSorteado("", "gerar");
       } else if (rota.tipo === "sorteador") {
         conteudo = await telaSorteador(rota.aba);
       } else if (rota.tipo === "edicao") {
@@ -1811,6 +1842,15 @@
       if (quemAbriu && quemAbriu.focus) {
         quemAbriu.focus();
       }
+    }
+
+    var botaoExplicacao = document.getElementById("copiar-explicacao");
+    var textoExplicacao = document.getElementById("mensagem-explicacao");
+    var statusExplicacao = document.getElementById("status-explicacao");
+    if (botaoExplicacao && textoExplicacao && statusExplicacao) {
+      botaoExplicacao.addEventListener("click", function () {
+        copiar(textoExplicacao.textContent, statusExplicacao);
+      });
     }
 
     abrir.addEventListener("click", abrirMetodo);
