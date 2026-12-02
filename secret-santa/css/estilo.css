@@ -1127,3 +1127,24 @@ textarea {
   width: 100%;
   margin: 0 0 1rem;
 }
+
+/* Botões dentro do Método ficam sobre o papel claro: fundo verde escuro e texto creme. */
+.pagina-metodo .botao,
+.pagina-metodo .botao.secundario {
+  background-color: #173026;
+  border-color: #173026;
+  color: #f4efe3;
+}
+
+.pagina-metodo .botao:hover,
+.pagina-metodo .botao:focus-visible,
+.pagina-metodo .botao.secundario:hover,
+.pagina-metodo .botao.secundario:focus-visible {
+  background-color: #2f6b4b;
+  border-color: #2f6b4b;
+  color: #f4efe3;
+}
+
+.pagina-metodo .status {
+  color: #173026;
+}
