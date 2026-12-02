@@ -24,25 +24,31 @@ Não é preciso instalar nada nem rodar comando de build. O site é composto por
 
 ## Como usar
 
-Na primeira tela, escolha **Sou o sorteador** ou **Quero ver quem eu tirei**.
+Na primeira tela, escolha **Sou o sorteador** ou **Sou o sorteado**. O menu do topo muda com o
+papel e o **Início** sempre leva de volta à escolha:
+
+- sorteador: **Sorteio**, **Histórico**, **Backup** e **Grupos**;
+- sorteado: **Gerar chave** e **Ver resultado**.
 
 Quem organiza:
 
-1. Em **Pessoas**, cadastra o nome de cada pessoa. Cada pessoa gera a própria chave no aparelho dela e
-   manda só a chave pública. Cole a chave no campo da pessoa e confira a impressão digital.
+1. Em **Sorteio**, cadastre o nome de cada pessoa no cartão **Pessoas e chaves**. Cada pessoa gera a
+   própria chave no aparelho dela e manda só a chave pública. Cole a chave na linha da pessoa e confira
+   a impressão digital.
 2. A virada atual já existe. A edição atual usa as pessoas e as chaves do grupo até o sorteio.
-3. Em **Sorteio**, veja as chances e toque em **Sortear**.
+3. Na mesma tela, veja as chances e toque em **Sortear**.
    Quem ainda não mandou a chave não impede o sorteio: o site avisa quem falta e sorteia já.
 4. Depois do sorteio, cada pessoa tem **Copiar mensagem** e **Copiar link**. O site não mostra quem
    tirou quem. Quem ficou sem chave aparece com um campo: cole a chave pública quando ela chegar e
    toque em **Gerar mensagem**. A mensagem sai igual à que sairia no sorteio, porque é feita com a mesma
    semente (aberta pela chave de proteção deste navegador). Só depois disso dá para copiar a
    mensagem dela.
-5. Em **Backup**, exporte o arquivo para trocar de aparelho ou guardar as edições.
+5. Em **Histórico** ficam as edições já sorteadas e as passadas digitadas à mão.
+6. Em **Backup**, exporte o arquivo para trocar de aparelho ou guardar as edições.
 
 Quem participa:
 
-1. Abre o link que chegou no WhatsApp ou entra em **Quero ver quem eu tirei**.
+1. Abre o link que chegou no WhatsApp ou entra em **Sou o sorteado**.
 2. Se ainda não tem chave, toca em **Gerar minha chave**, guarda a chave privada e manda só a pública
    para quem organiza.
 3. Cola o código e a chave privada e toca em **Ver**.

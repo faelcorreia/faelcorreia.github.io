@@ -469,15 +469,56 @@
       if (partes[1] === "backup") {
         return { tipo: "sorteador", aba: "backup" };
       }
-      return { tipo: "sorteador", aba: "pessoas" };
+      // Pessoas e Sorteio são uma tela só: a edição atual.
+      return { tipo: "edicao", virada: Sorteio.viradaAtual() };
     }
     return { tipo: "inicio" };
   }
 
   function configurarCabecalho(rota) {
+    // A largura da página muda com o papel: o sorteador usa mais espaço.
+    var sorteador =
+      rota.tipo === "sorteador" || rota.tipo === "edicao" || rota.tipo === "grupos";
+    document.body.setAttribute("data-papel", sorteador ? "sorteador" : "sorteado");
     montarMenu(rota);
     rotaAtual = rota;
     montarBarraGrupo();
+  }
+
+  // O menu depende do papel: quem é sorteado só vê as coisas dele; quem
+  // sorteia vê o resto. O Início é a porta de troca de papel.
+  function itensDoMenu(rota) {
+    if (rota.tipo === "gerar" || rota.tipo === "sorteado") {
+      return [
+        ["#/", "Início", false],
+        ["#/gerar", "Gerar chave", rota.tipo === "gerar"],
+        ["#/ver", "Ver resultado", rota.tipo === "sorteado"]
+      ];
+    }
+    if (
+      rota.tipo === "sorteador" ||
+      rota.tipo === "edicao" ||
+      rota.tipo === "grupos"
+    ) {
+      var atual = rota.tipo === "edicao" && rota.virada === Sorteio.viradaAtual();
+      return [
+        ["#/", "Início", false],
+        [rotaSorteio(), "Sorteio", atual],
+        [
+          "#/sorteador/edicoes",
+          "Histórico",
+          (rota.tipo === "sorteador" && rota.aba === "edicoes") ||
+            (rota.tipo === "edicao" && !atual)
+        ],
+        ["#/sorteador/backup", "Backup", rota.tipo === "sorteador" && rota.aba === "backup"],
+        ["#/grupos", "Grupos", rota.tipo === "grupos"]
+      ];
+    }
+    return [];
+  }
+
+  function rotaSorteio() {
+    return "#/sorteador/edicao/" + Sorteio.viradaAtual();
   }
 
   function montarMenu(rota) {
@@ -485,22 +526,9 @@
     if (!menu) {
       return;
     }
-    var aba = rota.tipo === "sorteador" ? rota.aba : "";
-    var itens = [
-      ["#/", "Início", rota.tipo === "inicio"],
-      ["#/gerar", "Gerar chave", rota.tipo === "gerar"],
-      ["#/ver", "Ver resultado", rota.tipo === "sorteado"],
-      ["#/grupos", "Grupos", rota.tipo === "grupos"],
-      ["#/sorteador/pessoas", "Pessoas", aba === "pessoas"],
-      ["#/sorteador/edicoes", "Edições", aba === "edicoes"],
-      [
-        "#/sorteador/edicao/" + Sorteio.viradaAtual(),
-        "Sorteio",
-        rota.tipo === "edicao"
-      ],
-      ["#/sorteador/backup", "Backup", aba === "backup"]
-    ];
     menu.textContent = "";
+    var itens = itensDoMenu(rota);
+    menu.hidden = itens.length === 0;
     itens.forEach(function (item) {
       menu.appendChild(
         criar("a", {
@@ -544,7 +572,9 @@
       Estado.garantirEdicaoAtual(estado);
       salvar();
       irPara(
-        rotaAtual.tipo === "edicao" ? "#/sorteador/edicoes" : window.location.hash
+        rotaAtual.tipo === "edicao" && rotaAtual.virada !== Sorteio.viradaAtual()
+          ? "#/sorteador/edicoes"
+          : window.location.hash
       );
     });
     barra.appendChild(criar("span", { classe: "barra-grupo-rotulo", texto: "GRUPO" }));
@@ -589,7 +619,7 @@
             try {
               Estado.criarGrupo(estado, campoNovo.value);
               salvar();
-              irPara("#/sorteador/pessoas");
+              irPara(rotaSorteio());
             } catch (erro) {
               mostrarErro(statusNovo, erro);
             }
@@ -646,7 +676,7 @@
               Estado.selecionarGrupo(estado, grupo.id);
               Estado.garantirEdicaoAtual(estado);
               salvar();
-              irPara("#/sorteador/pessoas");
+              irPara(rotaSorteio());
             },
             "primario"
           ),
@@ -689,17 +719,6 @@
       );
     });
     return fragmento;
-  }
-
-  function temDados() {
-    var amigo = estado.amigoOculto;
-    return (
-      amigo.pessoas.length > 0 ||
-      Object.keys(amigo.historicoManual).length > 0 ||
-      Object.keys(amigo.edicoes).some(function (virada) {
-        return amigo.edicoes[virada].sorteadoEm;
-      })
-    );
   }
 
   function rotuloRegra(regra) {
@@ -762,81 +781,76 @@
     return texto;
   }
 
-  function telaInicio() {
-    var pilha = criar("div", { classe: "pilha" });
-    var virada = Sorteio.viradaAtual();
-    var cartao = criar("section", { classe: "cartao inicio" }, [
-      titulo(1, "Você é o sorteador ou o sorteado?", "titulo-principal"),
-      paragrafo(
-        "Uma virada de amigo oculto em que ninguém vê o resultado antes da hora.",
-        "subtitulo"
-      ),
-      criar("div", { classe: "escolhas" }, [
-        criar(
-          "a",
-          {
-            classe: "escolha",
-            atributos: { href: "#/sorteador/edicao/" + virada }
-          },
-          [
-            criar("span", { classe: "escolha-texto" }, [
-              criar("strong", { texto: "Sou o sorteador" }),
-              criar("span", {
-                texto: "Cadastro as pessoas, as chaves e faço o sorteio."
-              })
-            ]),
-            chevron()
-          ]
-        ),
-        criar(
-          "a",
-          {
-            classe: "escolha",
-            atributos: { href: "#/gerar" }
-          },
-          [
-            criar("span", { classe: "escolha-texto" }, [
-              criar("strong", { texto: "Quero gerar a minha chave" }),
-              criar("span", {
-                texto: "Crio a chave pública para mandar ao sorteador."
-              })
-            ]),
-            chevron()
-          ]
-        ),
-        criar(
-          "a",
-          {
-            classe: "escolha",
-            atributos: { href: "#/ver" }
-          },
-          [
-            criar("span", { classe: "escolha-texto" }, [
-              criar("strong", { texto: "Quero ver quem eu tirei" }),
-              criar("span", {
-                texto: "Uso a minha chave privada para abrir o resultado."
-              })
-            ]),
-            chevron()
-          ]
-        )
+  // Presente em SVG: a cor da caixa e a do laço mudam por papel.
+  function presente(classe) {
+    var espaco = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(espaco, "svg");
+    svg.setAttribute("class", "presente " + classe);
+    svg.setAttribute("viewBox", "0 0 64 64");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    [
+      ["caixa", "M10 28h44v28a3 3 0 0 1-3 3H13a3 3 0 0 1-3-3z"],
+      ["tampa", "M6 20h52v10H6z"],
+      ["fita", "M28 20h8v39h-8z"],
+      ["laco", "M32 20c-6-12-20-12-18-4 1 5 10 4 18 4zm0 0c6-12 20-12 18-4-1 5-10 4-18 4z"]
+    ].forEach(function (parte) {
+      var caminho = document.createElementNS(espaco, "path");
+      caminho.setAttribute("class", "presente-" + parte[0]);
+      caminho.setAttribute("d", parte[1]);
+      svg.appendChild(caminho);
+    });
+    return svg;
+  }
+
+  function escolhaDePapel(href, classe, tituloTexto, descricao) {
+    return criar("a", { classe: "escolha " + classe, atributos: { href: href } }, [
+      presente(classe),
+      criar("span", { classe: "escolha-texto" }, [
+        criar("strong", { texto: tituloTexto }),
+        criar("span", { texto: descricao })
       ]),
+      chevron()
+    ]);
+  }
+
+  function telaInicio() {
+    var pilha = criar("div", { classe: "pilha inicio-pagina" });
+    var virada = Sorteio.viradaAtual();
+    // Quem já tem chave guardada vai direto ver o resultado; senão, gera a chave.
+    var temChave = !!Estado.carregarChaveParticular();
+    pilha.appendChild(
+      criar("section", { classe: "heroi" }, [
+        paragrafo("AMIGO OCULTO · " + virada, "kicker"),
+        titulo(1, "Você é o sorteador ou o sorteado?", "titulo-principal"),
+        paragrafo(
+          "Uma virada de amigo oculto em que ninguém vê o resultado antes da hora.",
+          "subtitulo"
+        )
+      ])
+    );
+    pilha.appendChild(
+      criar("div", { classe: "escolhas" }, [
+        escolhaDePapel(
+          rotaSorteio(),
+          "papel-sorteador",
+          "Sou o sorteador",
+          "Cadastro as pessoas e as chaves, faço o sorteio e mando as mensagens."
+        ),
+        escolhaDePapel(
+          temChave ? "#/ver" : "#/gerar",
+          "papel-sorteado",
+          "Sou o sorteado",
+          "Gero a minha chave e abro o resultado para ver quem eu tirei."
+        )
+      ])
+    );
+    pilha.appendChild(
       paragrafo(
         "Se você recebeu um link, abra o link: o código já vem preenchido.",
-        "dica"
+        "dica nota-inicio"
       )
-    ]);
-    pilha.appendChild(cartao);
-    if (temDados()) {
-      pilha.appendChild(
-        criar("p", { classe: "continuar" }, [
-          criar("a", {
-            texto: "Continuar como sorteador",
-            atributos: { href: "#/sorteador/edicao/" + virada }
-          })
-        ])
-      );
-    }
+    );
     return pilha;
   }
 
@@ -1210,74 +1224,40 @@
 
   async function telaSorteador(aba) {
     var fragmento = document.createDocumentFragment();
-    if (aba === "edicoes") {
-      fragmento.appendChild(telaEdicoes());
-    } else if (aba === "backup") {
+    if (aba === "backup") {
       fragmento.appendChild(telaBackup());
     } else {
-      fragmento.appendChild(await telaPessoas());
+      fragmento.appendChild(telaEdicoes());
     }
     return fragmento;
   }
 
-  async function telaPessoas() {
+  // As pessoas e as chaves moram no cartão da tela do Sorteio: o nome, a chave
+  // colada, a impressão digital e o selo de cada uma ficam na mesma linha.
+  async function cartaoPessoas(opcoes) {
+    opcoes = opcoes || {};
     var amigo = estado.amigoOculto;
-    var fragmento = document.createDocumentFragment();
     var statusAdicionar = status();
-    var statusNomeGrupo = status();
-
-    var campoNomeGrupo = criar("input", {
-      tipo: "text",
-      id: "nome-grupo",
-      valor: amigo.nome.toLocaleUpperCase("pt-BR"),
-      atributos: { autocomplete: "off", maxlength: "60" }
-    });
-    somenteMaiusculas(campoNomeGrupo);
-    campoNomeGrupo.addEventListener("keydown", function (evento) {
-      if (evento.key === "Enter") {
-        evento.preventDefault();
-        campoNomeGrupo.blur();
-      }
-    });
-    campoNomeGrupo.addEventListener("change", function () {
-      try {
-        Estado.renomearGrupo(estado, estado.ativo, campoNomeGrupo.value);
-        campoNomeGrupo.value = amigo.nome;
-        salvar();
-        montarBarraGrupo();
-        definirStatus(statusNomeGrupo, "Nome do grupo salvo.", false);
-      } catch (erro) {
-        campoNomeGrupo.value = amigo.nome;
-        mostrarErro(statusNomeGrupo, erro);
-      }
-    });
-
-    fragmento.appendChild(titulo(1, "Pessoas", "titulo-principal"));
-    fragmento.appendChild(
-      criar("section", { classe: "cartao" }, [
-        campo("nome-grupo", "NOME DO GRUPO", campoNomeGrupo),
-        statusNomeGrupo,
-        paragrafo(
-          "As chaves cadastradas aqui são reaproveitadas nas próximas edições. Se alguém perder a chave e gerar outra, atualize aqui. As mensagens de edições já sorteadas continuam presas à chave antiga; isso não é problema, porque elas já foram abertas.",
-          "dica"
-        )
-      ])
-    );
 
     var campoNovaPessoa = criar("input", {
       tipo: "text",
       id: "nova-pessoa",
-      atributos: { autocomplete: "off", maxlength: String(Sorteio.MAX_NOME) }
+      placeholder: "NOME DA PESSOA",
+      atributos: {
+        autocomplete: "off",
+        maxlength: String(Sorteio.MAX_NOME),
+        "aria-label": "Nome da nova pessoa"
+      }
     });
     somenteMaiusculas(campoNovaPessoa);
     enterEnvia(campoNovaPessoa);
     var botaoAdicionar = botao(
-      "Adicionar pessoa",
+      "Adicionar",
       function () {
         try {
           Estado.adicionarPessoa(estado, campoNovaPessoa.value);
           if (salvar()) {
-            irPara("#/sorteador/pessoas");
+            irPara(window.location.hash);
           }
         } catch (erro) {
           mostrarErro(statusAdicionar, erro);
@@ -1285,55 +1265,73 @@
       },
       "primario"
     );
-    fragmento.appendChild(
-      criar("section", { classe: "cartao" }, [
-        titulo(2, "Adicionar pessoa"),
-        campo(
-          "nova-pessoa",
-          "NOME",
-          campoNovaPessoa,
-          "Use o primeiro nome, igual ao que o grupo usa. Se tiver outra pessoa com o mesmo nome, coloque também o sobrenome."
-        ),
-        botaoAdicionar,
-        statusAdicionar
-      ])
-    );
-
-    if (amigo.pessoas.length === 0) {
-      fragmento.appendChild(
-        criar("section", { classe: "cartao" }, [
-          paragrafo("Nenhuma pessoa cadastrada. Adicione a primeira.", "vazio")
-        ])
-      );
-      return fragmento;
-    }
 
     var statusChaves = await Estado.statusChavesDoGrupo(amigo);
     var mapaStatus = {};
     statusChaves.forEach(function (item) {
       mapaStatus[item.nome] = item;
     });
-    var lista = criar("section", { classe: "cartao" }, [
-      titulo(2, "Chaves públicas"),
+    var recebidas = statusChaves.filter(function (item) {
+      return item.recebida;
+    }).length;
+
+    var cartao = criar("section", { classe: "cartao" }, [
+      criar("div", { classe: "cartao-topo" }, [
+        titulo(2, opcoes.titulo || "Pessoas e chaves"),
+        amigo.pessoas.length > 0
+          ? criar("span", {
+              classe: "selo" + (recebidas === amigo.pessoas.length ? " recebida" : ""),
+              texto: recebidas + " de " + amigo.pessoas.length + " chaves"
+            })
+          : null
+      ]),
+      criar("div", { classe: "linha-adicionar" }, [
+        criar("label", { texto: "NOVA PESSOA", atributos: { for: "nova-pessoa" } }),
+        criar("div", { classe: "linha-adicionar-corpo" }, [
+          campoNovaPessoa,
+          botaoAdicionar
+        ])
+      ]),
       paragrafo(
-        "A chave que vale é a que você colar aqui na linha da pessoa. Se alguém mandar uma chave no grupo dizendo ser de outra pessoa, não use: cada um manda a própria e você cola no lugar certo.",
+        "Use o primeiro nome, igual ao que o grupo usa. Se tiver outra pessoa com o mesmo nome, coloque também o sobrenome.",
         "dica"
       ),
-      paragrafo(
-        "Confirme a impressão digital com a pessoa se quiser mais certeza. A mesma chave não pode ser usada por duas pessoas.",
-        "dica"
-      )
+      statusAdicionar
     ]);
+
+    if (amigo.pessoas.length === 0) {
+      cartao.appendChild(
+        paragrafo("Nenhuma pessoa cadastrada. Adicione a primeira.", "vazio")
+      );
+      return cartao;
+    }
+
+    cartao.appendChild(
+      criar("details", { classe: "detalhes ajuda-chaves" }, [
+        criar("summary", { texto: "Como as chaves funcionam" }),
+        paragrafo(
+          "Cada pessoa gera a própria chave e manda só a chave pública. A chave que vale é a que você colar na linha da pessoa: se alguém mandar uma chave no grupo dizendo ser de outra pessoa, não use. A mesma chave não pode ser usada por duas pessoas. Confirme a impressão digital com a pessoa se quiser mais certeza.",
+          "dica"
+        ),
+        paragrafo(
+          "As chaves cadastradas aqui são reaproveitadas nas próximas edições. Se alguém perder a chave e gerar outra, atualize aqui. As mensagens de edições já sorteadas continuam presas à chave antiga; isso não é problema, porque elas já foram abertas.",
+          "dica"
+        )
+      ])
+    );
+
+    var lista = criar("div", { classe: "grade-pessoas" });
     amigo.pessoas.forEach(function (pessoa) {
       var info = mapaStatus[pessoa.nome] || {
         recebida: false,
         impressao: ""
       };
       var statusLinha = status();
+      var idChave = "chave-" + pessoa.nome.replace(/\s+/g, "-").toLowerCase();
       var campoChave = criar("input", {
         tipo: "text",
         classe: "chave",
-        id: "chave-" + pessoa.nome.replace(/\s+/g, "-").toLowerCase(),
+        id: idChave,
         valor: pessoa.chavePublica,
         placeholder: "COLE AQUI A CHAVE PÚBLICA",
         atributos: { autocomplete: "off", spellcheck: "false" }
@@ -1353,11 +1351,7 @@
           criar("strong", { texto: pessoa.nome }),
           selo
         ]),
-        campo(
-          "chave-" + pessoa.nome.replace(/\s+/g, "-").toLowerCase(),
-          "CHAVE PÚBLICA",
-          campoChave
-        ),
+        campo(idChave, "CHAVE PÚBLICA", campoChave),
         impressaoEl,
         statusLinha,
         botao(
@@ -1375,9 +1369,9 @@
             }
             Estado.removerPessoa(estado, pessoa.nome);
             salvar();
-            irPara("#/sorteador/pessoas");
+            irPara(window.location.hash);
           },
-          "perigo"
+          "perigo pequeno"
         )
       ]);
 
@@ -1431,8 +1425,8 @@
       campoChave.addEventListener("change", processarChave);
       lista.appendChild(linha);
     });
-    fragmento.appendChild(lista);
-    return fragmento;
+    cartao.appendChild(lista);
+    return cartao;
   }
 
   function telaEdicoes() {
@@ -1441,7 +1435,7 @@
     var fragmento = document.createDocumentFragment();
     var statusManual = status();
 
-    fragmento.appendChild(titulo(1, "Edições", "titulo-principal"));
+    fragmento.appendChild(titulo(1, "Histórico", "titulo-principal"));
     if (avisoGlobal) {
       fragmento.appendChild(
         criar("section", { classe: "cartao" }, [
@@ -1452,40 +1446,10 @@
     }
 
     fragmento.appendChild(
-      criar("section", { classe: "cartao" }, [
-        titulo(2, "Edição atual"),
-        criar(
-          "a",
-          {
-            classe: "edicao-cartao",
-            atributos: {
-              href: "#/sorteador/edicao/" + lista.virada
-            }
-          },
-          [
-            criar("span", { classe: "edicao-cartao-texto" }, [
-              criar("strong", { texto: "Virada " + lista.virada }),
-              criar("span", {
-                texto:
-                  lista.atual.participantes.length +
-                  " pessoas · " +
-                  rotuloRegra(lista.atual.regra)
-              }),
-              criar("span", {
-                texto: lista.atual.sorteadoEm
-                  ? "sorteada em " + formatarData(lista.atual.sorteadoEm)
-                  : "pronta para sortear",
-                classe: "dica"
-              })
-            ]),
-            chevron()
-          ]
-        ),
-        paragrafo(
-          "A edição atual já existe e acompanha as pessoas e as chaves do grupo até o sorteio.",
-          "dica"
-        )
-      ])
+      paragrafo(
+        "As edições já sorteadas e as passadas digitadas à mão. A edição atual está em Sorteio; a regra do sorteio usa este histórico.",
+        "introducao"
+      )
     );
 
     if (lista.passadas.length > 0) {
@@ -1669,7 +1633,7 @@
           paragrafo("Essa virada não está cadastrada neste navegador.", "vazio"),
           criar("p", {}, [
             criar("a", {
-              texto: "Voltar para Edições",
+              texto: "Voltar ao Histórico",
               atributos: { href: "#/sorteador/edicoes" }
             })
           ])
@@ -1692,89 +1656,27 @@
   async function telaEdicaoAberta(edicao) {
     var fragmento = document.createDocumentFragment();
     var statusSortear = status();
-    var statusChaves = await Estado.statusChavesDaEdicao(edicao);
-    var mapaStatus = {};
-    statusChaves.forEach(function (item) {
-      mapaStatus[item.nome] = item;
-    });
     var conferencia = Estado.podeSortear(edicao);
-    var semChave = statusChaves
-      .filter(function (item) {
-        return !item.recebida;
-      })
-      .map(function (item) {
-        return item.nome;
-      });
 
-    fragmento.appendChild(
-      criar("section", { classe: "cartao regras-tabuleiro" }, [
-        titulo(2, "Regras do tabuleiro"),
-        paragrafo(TEXTO_REGRAS_TABULEIRO)
-      ])
-    );
-
-    var secaoParticipantes = criar("section", { classe: "cartao" }, [
-      titulo(2, "Participantes e chaves")
-    ]);
-    if (edicao.participantes.length === 0) {
-      secaoParticipantes.appendChild(
-        paragrafo(
-          "Nenhuma pessoa ainda. Cadastre as pessoas e cole as chaves em Pessoas.",
-          "vazio"
-        )
-      );
-    } else {
-      edicao.participantes.forEach(function (nome) {
-        var info = mapaStatus[nome] || { recebida: false, impressao: "" };
-        secaoParticipantes.appendChild(
-          criar("div", { classe: "pessoa" }, [
-            criar("div", { classe: "pessoa-topo" }, [
-              criar("strong", { texto: nome }),
-              criar("span", {
-                classe: "selo" + (info.recebida ? " recebida" : ""),
-                texto: info.recebida ? "chave recebida" : "falta a chave"
-              })
-            ]),
-            paragrafo(
-              info.impressao
-                ? "Impressão digital: " + info.impressao
-                : "Sem chave pública.",
-              "impressao"
-            )
-          ])
-        );
-      });
-    }
-    secaoParticipantes.appendChild(
-      criar("p", {}, [
-        criar("a", {
-          texto: "Editar pessoas e chaves",
-          atributos: { href: "#/sorteador/pessoas" }
+    async function semChaveAgora() {
+      return (await Estado.statusChavesDaEdicao(edicao))
+        .filter(function (item) {
+          return !item.recebida;
         })
-      ])
-    );
-    if (!conferencia.ok) {
-      secaoParticipantes.appendChild(
-        paragrafo(conferencia.motivo, "aviso-perigo")
-      );
-    } else if (semChave.length > 0) {
-      secaoParticipantes.appendChild(
-        paragrafo(
-          "Dá para sortear já: a chave não entra no sorteio. A mensagem de quem ainda não mandou a chave (" +
-            semChave.join(", ") +
-            ") sai depois, assim que você colar a chave aqui na edição sorteada.",
-          "dica"
-        )
-      );
+        .map(function (item) {
+          return item.nome;
+        });
     }
-    fragmento.appendChild(secaoParticipantes);
+    var semChave = await semChaveAgora();
+
+    fragmento.appendChild(await cartaoPessoas());
 
     var contagemEl = criar("p", {
       classe: "contagem",
       texto: "Calculando...",
       aria: { live: "polite" }
     });
-    var botaoSortear = botao("Sortear", sortear, "primario");
+    var botaoSortear = botao("Sortear", sortear, "primario grande");
     botaoSortear.disabled = !conferencia.ok;
 
     var sequenciaContagem = 0;
@@ -1809,6 +1711,8 @@
         );
         return;
       }
+      // As chaves podem ter sido coladas depois que a tela abriu.
+      semChave = await semChaveAgora();
       if (
         !(await confirmar(
           "Sortear a virada " +
@@ -1872,17 +1776,31 @@
       }
     }
 
-    var cartaoRegra = criar("section", { classe: "cartao" }, [
-      titulo(2, "Chances"),
-      paragrafo(
-        "Não repete nenhum par da última edição cadastrada e fecha um círculo único.",
-        "dica"
-      ),
-      contagemEl,
-      botaoSortear,
-      statusSortear
+    var cartaoSorteio = criar("section", { classe: "cartao cartao-sorteio" }, [
+      titulo(2, "Sortear"),
+      contagemEl
     ]);
-    fragmento.appendChild(cartaoRegra);
+    if (!conferencia.ok) {
+      cartaoSorteio.appendChild(paragrafo(conferencia.motivo, "aviso-perigo"));
+    } else if (semChave.length > 0) {
+      cartaoSorteio.appendChild(
+        paragrafo(
+          "Dá para sortear já: a chave não entra no sorteio. A mensagem de quem ainda não mandou a chave (" +
+            semChave.join(", ") +
+            ") sai depois, assim que você colar a chave aqui na edição sorteada.",
+          "dica"
+        )
+      );
+    }
+    cartaoSorteio.appendChild(botaoSortear);
+    cartaoSorteio.appendChild(statusSortear);
+    cartaoSorteio.appendChild(
+      criar("details", { classe: "detalhes regras-tabuleiro" }, [
+        criar("summary", { texto: "Regras do tabuleiro" }),
+        paragrafo(TEXTO_REGRAS_TABULEIRO, "dica")
+      ])
+    );
+    fragmento.appendChild(cartaoSorteio);
     await atualizarContagem();
     return fragmento;
   }
@@ -2002,13 +1920,7 @@
     });
 
     fragmento.appendChild(
-      criar("section", { classe: "cartao regras-tabuleiro" }, [
-        titulo(2, "Regras do tabuleiro"),
-        paragrafo(TEXTO_REGRAS_TABULEIRO)
-      ])
-    );
-    fragmento.appendChild(
-      criar("section", { classe: "cartao" }, [
+      criar("section", { classe: "cartao cartao-sorteada" }, [
         paragrafo(
           "Esta edição já foi sorteada e o resultado não muda. Só a mensagem de cada pessoa pode ser refeita, se ela trocar de chave.",
           "destaque"
@@ -2019,7 +1931,11 @@
             " · " +
             formatarData(edicao.sorteadoEm),
           "dica"
-        )
+        ),
+        criar("details", { classe: "detalhes regras-tabuleiro" }, [
+          criar("summary", { texto: "Regras do tabuleiro" }),
+          paragrafo(TEXTO_REGRAS_TABULEIRO, "dica")
+        ])
       ])
     );
 
@@ -2087,6 +2003,18 @@
       );
     });
     fragmento.appendChild(lista);
+
+    // A edição atual sorteada ainda deixa mexer nas pessoas: vale para as próximas.
+    if (edicao.virada === Sorteio.viradaAtual()) {
+      fragmento.appendChild(
+        criar("details", { classe: "cartao pessoas-recolhidas" }, [
+          criar("summary", {
+            texto: "Pessoas e chaves do grupo (valem para as próximas edições)"
+          }),
+          await cartaoPessoas({ titulo: "Pessoas e chaves" })
+        ])
+      );
+    }
 
     var campoConfirmar = criar("input", {
       tipo: "text",
