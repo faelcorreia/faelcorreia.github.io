@@ -587,7 +587,28 @@
       salvar(estado, arm);
       return estado;
     } catch (erro) {
-      return estadoVazio(data);
+      // Dado que não abre nunca é jogado fora em silêncio: fica uma cópia e o
+      // app avisa. Sem isso, o próximo salvamento apagaria o que existia.
+      var vazio = estadoVazio(data);
+      var copiado = false;
+      try {
+        var original = arm.getItem(CHAVE_ARMAZENAMENTO);
+        if (original) {
+          arm.setItem(CHAVE_ARMAZENAMENTO + "-recuperavel", original);
+          copiado = arm.getItem(CHAVE_ARMAZENAMENTO + "-recuperavel") === original;
+          Object.defineProperty(vazio, "dadosNaoAbriram", {
+            enumerable: false,
+            value: true
+          });
+          Object.defineProperty(vazio, "copiaGuardada", {
+            enumerable: false,
+            value: copiado
+          });
+        }
+      } catch (erro2) {
+        // sem armazenamento, não há o que guardar
+      }
+      return vazio;
     }
   }
 
@@ -597,8 +618,29 @@
       return false;
     }
     try {
-      arm.setItem(CHAVE_ARMAZENAMENTO, JSON.stringify(estado));
-      return true;
+      var texto = JSON.stringify(estado);
+      arm.setItem(CHAVE_ARMAZENAMENTO, texto);
+      // Só vale como salvo se der para ler de volta: alguns navegadores (aba
+      // anônima, armazenamento bloqueado) aceitam gravar e não guardam nada.
+      return arm.getItem(CHAVE_ARMAZENAMENTO) === texto;
+    } catch (erro) {
+      return false;
+    }
+  }
+
+  // Diz se este navegador guarda dados de verdade. Grava e apaga uma chave de
+  // teste, sem tocar nos dados do app.
+  function armazenamentoFunciona(armazenamento) {
+    var arm = armazenamento || armazenamentoPadrao();
+    if (!arm) {
+      return false;
+    }
+    try {
+      var chaveTeste = CHAVE_ARMAZENAMENTO + "-teste";
+      arm.setItem(chaveTeste, "ok");
+      var lido = arm.getItem(chaveTeste);
+      arm.removeItem(chaveTeste);
+      return lido === "ok";
     } catch (erro) {
       return false;
     }
@@ -1412,6 +1454,7 @@
     clonar: clonar,
     carregar: carregar,
     salvar: salvar,
+    armazenamentoFunciona: armazenamentoFunciona,
     limpar: limpar,
     TIPO_BACKUP: TIPO_BACKUP,
     carregarChaveSorteador: carregarChaveSorteador,

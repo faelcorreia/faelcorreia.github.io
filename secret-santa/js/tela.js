@@ -26,6 +26,7 @@
   var estado = Estado.carregar();
   var conteudoApp = null;
   var avisoGlobal = "";
+  var gravacaoFalhou = !Estado.armazenamentoFunciona();
   var rotaAtual = { tipo: "inicio" };
   var viradaManualEditando = "";
   var registroAtualizacao = null;
@@ -378,8 +379,37 @@
     return Estado.urlAtual().replace(/#.*$/, "");
   }
 
+  // Se não gravou, a faixa de aviso fica no topo de todas as telas até gravar.
   function salvar() {
-    return Estado.salvar(estado);
+    var gravou = Estado.salvar(estado);
+    gravacaoFalhou = !gravou;
+    return gravou;
+  }
+
+  function faixaDeAviso() {
+    var avisos = [];
+    if (gravacaoFalhou) {
+      avisos.push(
+        "ATENÇÃO: este navegador não está guardando o que você faz (aba anônima, armazenamento bloqueado ou cheio). Tudo some quando você fechar a página. Baixe o backup na aba Backup antes de sair."
+      );
+    }
+    if (estado.dadosNaoAbriram) {
+      avisos.push(
+        estado.copiaGuardada
+          ? "Os dados guardados neste navegador não abriram, então o app começou vazio. Uma cópia deles foi guardada e nada foi apagado. Se você tem um backup, importe na aba Backup."
+          : "Os dados guardados neste navegador não abriram e não foi possível guardar uma cópia. Se você tem um backup, importe na aba Backup."
+      );
+    }
+    if (avisos.length === 0) {
+      return null;
+    }
+    return criar(
+      "section",
+      { classe: "cartao", atributos: { role: "alert" } },
+      avisos.map(function (texto) {
+        return paragrafo(texto, "aviso-perigo");
+      })
+    );
   }
 
   function irPara(destino) {
@@ -2284,6 +2314,10 @@
     var posicaoAnterior =
       typeof window !== "undefined" && window.scrollY ? window.scrollY : 0;
     conteudoApp.textContent = "";
+    var faixa = faixaDeAviso();
+    if (faixa) {
+      conteudoApp.appendChild(faixa);
+    }
     try {
       var conteudo;
       if (rota.tipo === "sorteado") {
