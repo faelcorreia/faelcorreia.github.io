@@ -143,9 +143,14 @@ a {
   min-height: 44px;
   margin-left: auto;
   padding: 0 0.35rem;
+  background: none;
+  border: 0;
   color: var(--ouro);
+  font: inherit;
   font-weight: 700;
+  text-decoration: underline;
   text-underline-offset: 0.2em;
+  cursor: pointer;
 }
 
 .conteudo {
@@ -258,8 +263,8 @@ a {
 
 .escolha:hover .chevron,
 .escolha:focus-visible .chevron,
-.ano-cartao:hover .chevron,
-.ano-cartao:focus-visible .chevron {
+.edicao-cartao:hover .chevron,
+.edicao-cartao:focus-visible .chevron {
   color: var(--texto);
 }
 
@@ -310,6 +315,89 @@ input[type="file"] {
   padding: 0.5rem 0.2rem;
   color: var(--texto);
   font: inherit;
+}
+
+/* O seletor de arquivo do backup: o input real fica escondido, mas continua
+   focável e alcançável pelo teclado. O rótulo visível abre a janela do sistema. */
+input.arquivo-oculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.arquivo-seletor {
+  position: relative;
+}
+
+.botao-arquivo {
+  width: 100%;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.icone-arquivo {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.arquivo-seletor:focus-within .botao-arquivo {
+  outline: 3px solid var(--ouro);
+  outline-offset: 2px;
+}
+
+.botao-arquivo:hover {
+  background: rgba(201, 162, 39, 0.12);
+}
+
+.botao-arquivo:active {
+  background: rgba(201, 162, 39, 0.2);
+}
+
+.arquivo-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0;
+  padding: 0.35rem 0.65rem;
+  background: rgba(201, 162, 39, 0.08);
+  border: 1px dashed var(--ouro);
+  border-radius: 10px;
+  color: var(--texto);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.arquivo-chip .arquivo-nome {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.link-trocar {
+  flex: none;
+  min-height: 44px;
+  padding: 0 0.25rem;
+  background: none;
+  border: 0;
+  color: var(--ouro);
+  font: inherit;
+  font-size: 0.9rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.botao[aria-disabled="true"],
+.botao:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 textarea {
@@ -484,12 +572,12 @@ textarea {
   border-bottom-color: var(--ouro);
 }
 
-.lista-anos {
+.lista-edicoes {
   display: grid;
   gap: 1rem;
 }
 
-.ano-cartao {
+.edicao-cartao {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -503,27 +591,27 @@ textarea {
   text-decoration: none;
 }
 
-.ano-cartao:hover,
-.ano-cartao:focus-visible {
+.edicao-cartao:hover,
+.edicao-cartao:focus-visible {
   border-color: var(--ouro);
   background: var(--superficie);
 }
 
-.ano-cartao:active {
+.edicao-cartao:active {
   background: var(--fundo);
 }
 
-.ano-cartao-texto {
+.edicao-cartao-texto {
   display: block;
   min-width: 0;
 }
 
-.ano-cartao-texto strong {
+.edicao-cartao-texto strong {
   display: block;
   font-size: 1.15rem;
 }
 
-.ano-cartao-texto span {
+.edicao-cartao-texto span {
   display: block;
   color: var(--muted);
   font-size: 0.9rem;
@@ -671,9 +759,45 @@ textarea {
 }
 
 /* A página do método parece uma folha de papel sobre o fundo verde. */
+.metodo-fundo {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  overflow-y: auto;
+  padding: 1rem;
+  background: rgba(3, 15, 11, 0.72);
+}
+
+.metodo-modal {
+  position: relative;
+  width: 100%;
+}
+
+.fechar-metodo {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  color: #12372a;
+  font-size: 1.8rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fechar-metodo:hover {
+  background: rgba(18, 55, 42, 0.1);
+}
+
 .pagina-metodo {
   max-width: 34rem;
-  margin: 0 auto;
+  margin: 2rem auto;
   padding: 1.25rem;
   background: #f6f1e5;
   color: #173026;
@@ -815,7 +939,7 @@ textarea {
     padding: 1.25rem;
   }
 
-  .lista-anos {
+  .lista-edicoes {
     grid-template-columns: 1fr 1fr;
   }
 }

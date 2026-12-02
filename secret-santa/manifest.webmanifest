@@ -1,6 +1,6 @@
 {
-  "name": "Relevador de Amigo Oculto",
-  "short_name": "Relevador",
+  "name": "Revelador de Amigo Oculto",
+  "short_name": "Revelador",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

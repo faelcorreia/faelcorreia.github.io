@@ -3,14 +3,16 @@
 /*
  * Esta parte guarda as coisas no próprio aparelho.
  *
- * O grupo tem uma lista de pessoas e uma lista de anos. A lista de pessoas é
- * reaproveitada nos próximos anos: quem já mandou a chave pública não precisa
- * mandar de novo. Cada ano guarda uma fotografia das pessoas e das chaves
- * daquele ano, para que mudanças futuras não estraguem o passado.
+ * O grupo tem uma lista de pessoas e uma lista de edições. A edição é a
+ * "virada": a confraternização que começa num ano e termina no outro, como
+ * 2026-2027. A virada atual já nasce pronta para o sorteio e copia as pessoas
+ * e as chaves do grupo. As edições passadas ficam como história: as que foram
+ * sorteadas aqui e as que o organizador digitou à mão.
  *
  * O mapa de quem tirou quem NUNCA é guardado. Ficam só a semente, as pessoas,
- * as chaves públicas e as mensagens trancadas. A chave privada de quem participa
- * fica separada, porque ela é pessoal e não faz parte do backup do grupo.
+ * as chaves públicas e as mensagens trancadas. Para conferir depois, a semente
+ * e o histórico usado naquele dia refazem o mapa. A chave privada de quem
+ * participa fica separada, porque ela é pessoal e não faz parte do backup.
  */
 
 (function (raiz, fabrica) {
@@ -29,6 +31,8 @@
   var CHAVE_ARMAZENAMENTO = "relevador-amigo-oculto";
   var CHAVE_PARTICIPANTE = "relevador-amigo-oculto-chave";
   var VERSAO = 1;
+  var AVISO_BACKUP =
+    "O backup contém o grupo inteiro: pessoas, chaves públicas, edições, mensagens e sementes. Quem tiver o arquivo consegue refazer o sorteio e ver os pares das edições que já foram sorteadas. Guarde com cuidado.";
 
   function ErroEstado(mensagem) {
     var erro = new Error(mensagem);
@@ -37,15 +41,14 @@
     return erro;
   }
 
-  function estadoVazio() {
-    return {
-      versao: VERSAO,
-      amigoOculto: {
-        nome: "Meu grupo",
-        pessoas: [],
-        anos: {}
-      }
-    };
+  function exigir(condicao, mensagem) {
+    if (!condicao) {
+      throw new ErroEstado(mensagem);
+    }
+  }
+
+  function clonar(valor) {
+    return JSON.parse(JSON.stringify(valor));
   }
 
   function urlAtual() {
@@ -70,14 +73,12 @@
     return null;
   }
 
-  function clonar(valor) {
-    return JSON.parse(JSON.stringify(valor));
-  }
-
-  function exigir(condicao, mensagem) {
-    if (!condicao) {
-      throw new ErroEstado(mensagem);
+  function viradaConsecutiva(virada) {
+    if (!Sorteio.viradaValida(virada)) {
+      return false;
     }
+    var partes = String(virada).split("-").map(Number);
+    return partes[1] === partes[0] + 1;
   }
 
   function normalizarChave(valor, nome, tipo) {
@@ -127,41 +128,94 @@
     return resultado;
   }
 
-  function validarAno(chaveAno, registro) {
-    var ano = Number(chaveAno);
-    exigir(Number.isInteger(ano) && ano > 0, "O backup tem um ano inválido.");
-    exigir(registro && typeof registro === "object", "O backup tem um ano vazio.");
+  function validarPermutacaoPares(pares, contexto) {
+    exigir(pares && typeof pares === "object", contexto + " não tem pares.");
+    var doadores = Object.keys(pares);
+    exigir(doadores.length > 0, contexto + " não tem nenhum par.");
+    var alvos = [];
+    doadores.forEach(function (doadorBruto) {
+      var doador = Sorteio.normalizarNome(doadorBruto);
+      var alvo = Sorteio.normalizarNome(pares[doadorBruto]);
+      exigir(doador.length > 0, contexto + " tem um nome vazio.");
+      exigir(alvo.length > 0, contexto + " tem um alvo vazio.");
+      exigir(doador !== alvo, contexto + ": " + doador + " tira a si mesmo.");
+      alvos.push(alvo);
+    });
+    exigir(
+      new Set(alvos).size === alvos.length,
+      contexto + " tem alguém sendo tirado mais de uma vez."
+    );
+    var conjuntoDoadores = new Set(doadores.map(Sorteio.normalizarNome));
+    exigir(
+      conjuntoDoadores.size === doadores.length,
+      contexto + " tem nomes repetidos."
+    );
+    var conjuntoAlvos = new Set(alvos);
+    conjuntoDoadores.forEach(function (nome) {
+      exigir(
+        conjuntoAlvos.has(nome),
+        contexto + ": " + nome + " não é tirado por ninguém."
+      );
+    });
+    conjuntoAlvos.forEach(function (nome) {
+      exigir(
+        conjuntoDoadores.has(nome),
+        contexto + ": " + nome + " não tira ninguém."
+      );
+    });
+    var normalizado = {};
+    doadores.forEach(function (doadorBruto) {
+      normalizado[Sorteio.normalizarNome(doadorBruto)] = Sorteio.normalizarNome(
+        pares[doadorBruto]
+      );
+    });
+    return normalizado;
+  }
+
+  function validarEdicao(chave, dados) {
+    var virada = String(chave);
+    exigir(
+      viradaConsecutiva(virada),
+      "A virada " + virada + " não está no formato 2026-2027."
+    );
+    exigir(dados && typeof dados === "object", "A edição " + virada + " está vazia.");
+    if (dados.virada !== undefined) {
+      exigir(
+        String(dados.virada) === virada,
+        "A edição " + virada + " tem outra virada dentro."
+      );
+    }
 
     exigir(
-      Array.isArray(registro.participantes),
-      "O ano " + ano + " não tem lista de participantes."
+      Array.isArray(dados.participantes),
+      "A edição " + virada + " não tem participantes."
     );
-    var nomes = [];
+    var participantes = [];
     var vistos = new Set();
-    registro.participantes.forEach(function (valor) {
+    dados.participantes.forEach(function (valor) {
       var nome = Sorteio.normalizarNome(valor);
-      exigir(nome.length > 0, "O ano " + ano + " tem um participante sem nome.");
+      exigir(nome.length > 0, "A edição " + virada + " tem um nome vazio.");
       exigir(
         !vistos.has(nome),
-        "O ano " + ano + " tem o nome " + nome + " repetido."
+        "A edição " + virada + " tem o nome " + nome + " repetido."
       );
       vistos.add(nome);
-      nomes.push(nome);
+      participantes.push(nome);
     });
 
     exigir(
-      registro.chaves && typeof registro.chaves === "object",
-      "O ano " + ano + " não tem as chaves públicas."
+      dados.chaves && typeof dados.chaves === "object",
+      "A edição " + virada + " não tem as chaves públicas."
     );
     var chaves = {};
     var chavesVistas = new Map();
-    Object.keys(registro.chaves).forEach(function (nomeBruto) {
+    Object.keys(dados.chaves).forEach(function (nomeBruto) {
       var nome = Sorteio.normalizarNome(nomeBruto);
       exigir(
         vistos.has(nome),
-        "O ano " + ano + " tem chave para uma pessoa que não participa: " + nome
+        "A edição " + virada + " tem chave para quem não participa: " + nome
       );
-      var chave = normalizarChave(registro.chaves[nomeBruto], nome, "pública");
+      var chave = normalizarChave(dados.chaves[nomeBruto], nome, "pública");
       if (chave) {
         exigir(
           !chavesVistas.has(chave),
@@ -169,8 +223,8 @@
             chavesVistas.get(chave) +
             " e " +
             nome +
-            " no ano " +
-            ano +
+            " na edição " +
+            virada +
             "."
         );
         chavesVistas.set(chave, nome);
@@ -178,109 +232,170 @@
       chaves[nome] = chave;
     });
 
-    var regra = registro.regra || "ano-anterior";
+    var regra = dados.regra || "ultima";
     exigir(
       Sorteio.REGRAS.indexOf(regra) !== -1,
-      "O ano " + ano + " tem uma regra inválida."
+      "A edição " + virada + " tem uma regra inválida."
     );
 
-    var semente = registro.semente || "";
-    var sorteadoEm = registro.sorteadoEm || "";
-    var payloads = registro.payloads || {};
+    var semente = dados.semente || "";
+    var sorteadoEm = dados.sorteadoEm || "";
+    var payloads = dados.payloads || {};
+    var historicoUsado = dados.historicoUsado || {};
     exigir(
       typeof semente === "string" && typeof sorteadoEm === "string",
-      "O ano " + ano + " tem dados de sorteio inválidos."
+      "A edição " + virada + " tem dados de sorteio inválidos."
     );
     exigir(
       payloads && typeof payloads === "object",
-      "O ano " + ano + " tem uma lista de mensagens inválida."
+      "A edição " + virada + " tem uma lista de mensagens inválida."
+    );
+    exigir(
+      historicoUsado && typeof historicoUsado === "object",
+      "A edição " + virada + " tem um histórico inválido."
     );
 
-    var desenhado = semente.length > 0 || sorteadoEm.length > 0;
     var mensagens = {};
     Object.keys(payloads).forEach(function (nomeBruto) {
       var nome = Sorteio.normalizarNome(nomeBruto);
       exigir(
         vistos.has(nome),
-        "O ano " + ano + " tem mensagem para uma pessoa que não participa: " + nome
+        "A edição " + virada + " tem mensagem para quem não participa: " + nome
       );
       var carga = payloads[nomeBruto];
       exigir(
         typeof carga === "string",
-        "A mensagem de " + nome + " no ano " + ano + " não é um texto."
+        "A mensagem de " + nome + " na edição " + virada + " não é um texto."
       );
       try {
         exigir(
           Criptografia.decodificarBase32(carga).length >= 60,
-          "A mensagem de " + nome + " no ano " + ano + " está incompleta."
+          "A mensagem de " + nome + " na edição " + virada + " está incompleta."
         );
       } catch (erro) {
         throw new ErroEstado(
-          "A mensagem de " + nome + " no ano " + ano + " está inválida."
+          "A mensagem de " + nome + " na edição " + virada + " está inválida."
         );
       }
       mensagens[nome] = carga;
     });
 
+    var historicoNormalizado = {};
+    Object.keys(historicoUsado).forEach(function (viradaHistorico) {
+      exigir(
+        viradaConsecutiva(viradaHistorico) && viradaHistorico < virada,
+        "A edição " + virada + " tem um histórico com virada inválida."
+      );
+      historicoNormalizado[viradaHistorico] = validarPermutacaoPares(
+        historicoUsado[viradaHistorico],
+        "O histórico " + viradaHistorico
+      );
+    });
+
+    var desenhado = semente.length > 0 || sorteadoEm.length > 0;
     if (!desenhado) {
       exigir(
         Object.keys(mensagens).length === 0,
-        "O ano " + ano + " tem mensagens sem ter sido sorteado."
+        "A edição " + virada + " tem mensagens sem ter sido sorteada."
+      );
+      exigir(
+        Object.keys(historicoNormalizado).length === 0,
+        "A edição " + virada + " tem histórico sem ter sido sorteada."
       );
       payloads = {};
     } else {
       exigir(
         semente.length === 64,
-        "A semente do ano " + ano + " não tem 64 caracteres hex."
+        "A semente da edição " + virada + " não tem 64 caracteres hex."
       );
       try {
-        var octetosSemente = Criptografia.hexParaOctetos(semente);
-        exigir(octetosSemente.length === 32, "A semente do ano " + ano + " é inválida.");
+        exigir(
+          Criptografia.hexParaOctetos(semente).length === 32,
+          "A semente da edição " + virada + " é inválida."
+        );
       } catch (erro) {
-        throw new ErroEstado("A semente do ano " + ano + " é inválida.");
+        throw new ErroEstado("A semente da edição " + virada + " é inválida.");
       }
       exigir(
         sorteadoEm.length > 0,
-        "O ano " + ano + " não tem a data do sorteio."
+        "A edição " + virada + " não tem a data do sorteio."
       );
-      nomes.forEach(function (nome) {
+      participantes.forEach(function (nome) {
         exigir(
           chaves[nome] && chaves[nome].length > 0,
-          "Falta a chave pública de " + nome + " no ano " + ano + "."
+          "Falta a chave pública de " + nome + " na edição " + virada + "."
         );
         exigir(
           typeof mensagens[nome] === "string",
-          "Falta a mensagem de " + nome + " no ano " + ano + "."
+          "Falta a mensagem de " + nome + " na edição " + virada + "."
         );
       });
       payloads = mensagens;
     }
 
     return {
-      participantes: nomes,
+      virada: virada,
+      participantes: participantes,
       chaves: chaves,
       regra: regra,
       semente: semente,
       payloads: payloads,
-      sorteadoEm: sorteadoEm
+      sorteadoEm: sorteadoEm,
+      historicoUsado: historicoNormalizado
+    };
+  }
+
+  function validarManual(chave, dados) {
+    var virada = String(chave);
+    exigir(
+      viradaConsecutiva(virada),
+      "A virada " + virada + " não está no formato 2026-2027."
+    );
+    exigir(dados && typeof dados === "object", "A edição manual " + virada + " está vazia.");
+    if (dados.virada !== undefined) {
+      exigir(
+        String(dados.virada) === virada,
+        "A edição manual " + virada + " tem outra virada dentro."
+      );
+    }
+    return {
+      virada: virada,
+      pares: validarPermutacaoPares(
+        dados.pares,
+        "A edição manual " + virada
+      )
     };
   }
 
   function validarAmigoOculto(dados) {
     exigir(dados && typeof dados === "object", "O backup não tem um grupo.");
     exigir(typeof dados.nome === "string", "O grupo não tem nome.");
-    exigir(dados.anos && typeof dados.anos === "object", "O backup não tem anos.");
+    exigir(dados.edicoes && typeof dados.edicoes === "object", "O backup não tem edições.");
+    exigir(
+      dados.historicoManual && typeof dados.historicoManual === "object",
+      "O backup não tem histórico manual."
+    );
     var pessoas = validarPessoas(dados.pessoas || []);
-    var anos = {};
-    Object.keys(dados.anos).forEach(function (chaveAno) {
-      var chave = String(Number(chaveAno));
-      exigir(!anos[chave], "O backup tem o ano " + chave + " repetido.");
-      anos[chave] = validarAno(chaveAno, dados.anos[chaveAno]);
+    var edicoes = {};
+    Object.keys(dados.edicoes).forEach(function (chave) {
+      edicoes[String(chave)] = validarEdicao(chave, dados.edicoes[chave]);
+    });
+    var historicoManual = {};
+    Object.keys(dados.historicoManual).forEach(function (chave) {
+      exigir(
+        !edicoes[chave],
+        "A virada " + chave + " aparece como edição do app e como histórico manual."
+      );
+      historicoManual[String(chave)] = validarManual(
+        chave,
+        dados.historicoManual[chave]
+      );
     });
     return {
       nome: dados.nome,
       pessoas: pessoas,
-      anos: anos
+      edicoes: edicoes,
+      historicoManual: historicoManual
     };
   }
 
@@ -293,19 +408,94 @@
     };
   }
 
-  function carregar(armazenamento) {
+  function novaEdicao(virada, amigo) {
+    var participantes = [];
+    var chaves = {};
+    amigo.pessoas.forEach(function (pessoa) {
+      participantes.push(pessoa.nome);
+      if (pessoa.chavePublica) {
+        chaves[pessoa.nome] = pessoa.chavePublica;
+      }
+    });
+    return {
+      virada: virada,
+      participantes: participantes,
+      chaves: chaves,
+      regra: "ultima",
+      semente: "",
+      payloads: {},
+      sorteadoEm: "",
+      historicoUsado: {}
+    };
+  }
+
+  function garantirEdicaoAtual(estado, data) {
+    var amigo = estado.amigoOculto;
+    var virada = Sorteio.viradaAtual(data);
+    Object.keys(amigo.edicoes).forEach(function (outra) {
+      if (outra < virada && !amigo.edicoes[outra].sorteadoEm) {
+        delete amigo.edicoes[outra];
+      }
+    });
+    if (!amigo.edicoes[virada]) {
+      amigo.edicoes[virada] = novaEdicao(virada, amigo);
+    }
+    var atual = amigo.edicoes[virada];
+    atual.virada = virada;
+    if (!atual.sorteadoEm) {
+      var participantes = [];
+      var chaves = {};
+      amigo.pessoas.forEach(function (pessoa) {
+        participantes.push(pessoa.nome);
+        if (pessoa.chavePublica) {
+          chaves[pessoa.nome] = pessoa.chavePublica;
+        }
+      });
+      atual.participantes = participantes;
+      atual.chaves = chaves;
+      if (Sorteio.REGRAS.indexOf(atual.regra) === -1) {
+        atual.regra = "ultima";
+      }
+      atual.semente = "";
+      atual.payloads = {};
+      atual.sorteadoEm = "";
+      atual.historicoUsado = {};
+    }
+    return atual;
+  }
+
+  function estadoVazio(data) {
+    var estado = {
+      versao: VERSAO,
+      amigoOculto: {
+        nome: "Meu grupo",
+        pessoas: [],
+        edicoes: {},
+        historicoManual: {}
+      }
+    };
+    garantirEdicaoAtual(estado, data);
+    return estado;
+  }
+
+  function carregar(armazenamento, data) {
     var arm = armazenamento || armazenamentoPadrao();
     if (!arm) {
-      return estadoVazio();
+      return estadoVazio(data);
     }
     try {
       var bruto = arm.getItem(CHAVE_ARMAZENAMENTO);
       if (!bruto) {
-        return estadoVazio();
+        var vazio = estadoVazio(data);
+        salvar(vazio, arm);
+        return vazio;
       }
-      return validarEstado(JSON.parse(bruto));
+      var estado = validarEstado(JSON.parse(bruto));
+      garantirEdicaoAtual(estado, data);
+      salvar(estado, arm);
+      return estado;
     } catch (erro) {
-      return estadoVazio();
+      return estadoVazio(data);
     }
   }
 
@@ -404,7 +594,8 @@
     }
   }
 
-  function adicionarPessoa(amigo, nome) {
+  function adicionarPessoa(estado, nome) {
+    var amigo = estado.amigoOculto;
     var normalizado = Sorteio.normalizarNome(nome);
     exigir(normalizado.length > 0, "Digite um nome.");
     exigir(
@@ -415,14 +606,17 @@
     );
     var pessoa = { nome: normalizado, chavePublica: "" };
     amigo.pessoas.push(pessoa);
+    garantirEdicaoAtual(estado);
     return pessoa;
   }
 
-  function removerPessoa(amigo, nome) {
+  function removerPessoa(estado, nome) {
+    var amigo = estado.amigoOculto;
     var antes = amigo.pessoas.length;
     amigo.pessoas = amigo.pessoas.filter(function (pessoa) {
       return pessoa.nome !== nome;
     });
+    garantirEdicaoAtual(estado);
     return amigo.pessoas.length !== antes;
   }
 
@@ -438,13 +632,15 @@
     return achou;
   }
 
-  function atualizarChavePessoa(amigo, nome, chave) {
+  function atualizarChavePessoa(estado, nome, chave) {
+    var amigo = estado.amigoOculto;
     var pessoa = amigo.pessoas.find(function (item) {
       return item.nome === nome;
     });
     exigir(pessoa, "A pessoa " + nome + " não está no grupo.");
     if (String(chave || "").trim() === "") {
       pessoa.chavePublica = "";
+      garantirEdicaoAtual(estado);
       return "";
     }
     var analise = Criptografia.analisarChavePublica(chave);
@@ -466,99 +662,49 @@
         ". A mesma chave não pode ser usada por duas pessoas."
     );
     pessoa.chavePublica = analise.base32;
+    garantirEdicaoAtual(estado);
     return analise.base32;
   }
 
-  function proximoAno(estado) {
-    var anos = Object.keys(estado.amigoOculto.anos).map(Number);
-    if (anos.length === 0) {
-      return new Date().getFullYear() + 1;
-    }
-    return Math.max.apply(null, anos) + 1;
+  function obterEdicao(estado, virada) {
+    return estado.amigoOculto.edicoes[String(virada)] || null;
   }
 
-  function adicionarAno(estado, ano) {
-    var numero = Number(ano);
-    exigir(Number.isInteger(numero) && numero > 0, "O ano precisa ser um número.");
+  function listarEdicoes(estado, data) {
     var amigo = estado.amigoOculto;
-    exigir(!amigo.anos[String(numero)], "O ano " + numero + " já está cadastrado.");
-    var chaves = {};
-    var participantes = [];
-    amigo.pessoas.forEach(function (pessoa) {
-      participantes.push(pessoa.nome);
-      if (pessoa.chavePublica) {
-        chaves[pessoa.nome] = pessoa.chavePublica;
-      }
-    });
-    var registro = {
-      participantes: participantes,
-      chaves: chaves,
-      regra: "ano-anterior",
-      semente: "",
-      payloads: {},
-      sorteadoEm: ""
+    var virada = Sorteio.viradaAtual(data);
+    garantirEdicaoAtual(estado, data);
+    var passadas = Object.keys(amigo.edicoes)
+      .filter(function (chave) {
+        return chave < virada && amigo.edicoes[chave].sorteadoEm;
+      })
+      .sort()
+      .reverse()
+      .map(function (chave) {
+        return amigo.edicoes[chave];
+      });
+    var manuais = Object.keys(amigo.historicoManual)
+      .sort()
+      .reverse()
+      .map(function (chave) {
+        return amigo.historicoManual[chave];
+      });
+    return {
+      virada: virada,
+      atual: amigo.edicoes[virada],
+      passadas: passadas,
+      manuais: manuais
     };
-    amigo.anos[String(numero)] = registro;
-    return registro;
   }
 
-  function obterAno(estado, ano) {
-    return estado.amigoOculto.anos[String(Number(ano))] || null;
-  }
-
-  function atualizarParticipantesDoAno(registro, nomes) {
-    exigir(!registro.sorteadoEm, "Ano sorteado não pode mudar os participantes.");
-    var vistos = new Set();
-    var limpos = [];
-    (nomes || []).forEach(function (valor) {
-      var nome = Sorteio.normalizarNome(valor);
-      if (!nome) {
-        return;
-      }
-      exigir(!vistos.has(nome), "O nome " + nome + " está repetido.");
-      vistos.add(nome);
-      limpos.push(nome);
-    });
-    registro.participantes = limpos;
-    Object.keys(registro.chaves).forEach(function (nome) {
-      if (!vistos.has(nome)) {
-        delete registro.chaves[nome];
-      }
-    });
-    registro.payloads = {};
-    registro.semente = "";
-    registro.sorteadoEm = "";
-    return registro;
-  }
-
-  function atualizarChaveDoAno(registro, nome, chave) {
-    exigir(!registro.sorteadoEm, "Ano sorteado não pode mudar as chaves.");
+  function atualizarRegraDaEdicao(edicao, regra) {
+    exigir(!edicao.sorteadoEm, "Edição sorteada não pode mudar a regra.");
     exigir(
-      registro.participantes.indexOf(nome) !== -1,
-      "A pessoa " + nome + " não participa deste ano."
+      Sorteio.REGRAS.indexOf(regra) !== -1,
+      "A regra escolhida não existe."
     );
-    if (String(chave || "").trim() === "") {
-      delete registro.chaves[nome];
-      return "";
-    }
-    var analise = Criptografia.analisarChavePublica(chave);
-    exigir(
-      analise,
-      "Chave pública inválida. Confira se copiou os 52 caracteres."
-    );
-    var repetida = outraPessoaComChave(
-      registro.chaves,
-      nome,
-      analise.base32
-    );
-    exigir(
-      !repetida,
-      "Essa chave já está cadastrada para " +
-        repetida +
-        ". A mesma chave não pode ser usada por duas pessoas."
-    );
-    registro.chaves[nome] = analise.base32;
-    return analise.base32;
+    edicao.regra = regra;
+    return edicao;
   }
 
   async function statusDeChaves(nomes, chaves) {
@@ -599,12 +745,12 @@
     );
   }
 
-  function statusChavesDoAno(registro) {
-    return statusDeChaves(registro.participantes, registro.chaves);
+  function statusChavesDaEdicao(edicao) {
+    return statusDeChaves(edicao.participantes, edicao.chaves);
   }
 
-  function podeSortear(registro) {
-    if (registro.participantes.length < 2) {
+  function podeSortear(edicao) {
+    if (edicao.participantes.length < 2) {
       return {
         ok: false,
         faltando: [],
@@ -615,8 +761,8 @@
     var faltando = [];
     var invalidas = [];
     var vistas = new Map();
-    registro.participantes.forEach(function (nome) {
-      var valor = registro.chaves[nome] || "";
+    edicao.participantes.forEach(function (nome) {
+      var valor = edicao.chaves[nome] || "";
       if (!valor) {
         faltando.push(nome);
         return;
@@ -648,84 +794,316 @@
         motivo: "Confira as chaves de: " + invalidas.join(", ") + "."
       };
     }
+    if (Sorteio.REGRAS.indexOf(edicao.regra) === -1) {
+      return {
+        ok: false,
+        faltando: [],
+        invalidas: [],
+        motivo: "Escolha uma regra de repetição."
+      };
+    }
     return { ok: true, faltando: [], invalidas: [], motivo: "" };
   }
 
-  function registrarSorteioDoAno(registro, resultado) {
-    exigir(!registro.sorteadoEm, "Este ano já foi sorteado.");
-    registro.semente = resultado.semente;
-    registro.payloads = Object.assign({}, resultado.cargas);
-    registro.sorteadoEm = new Date().toISOString();
-    return registro;
+  function separarLinhaDePares(linha) {
+    var match = linha.match(/^(.+?)\s+tirou\s+(.+)$/i);
+    if (match) {
+      return [match[1], match[2]];
+    }
+    if (linha.indexOf("->") !== -1) {
+      var partesSeta = linha.split("->");
+      if (partesSeta.length !== 2) {
+        throw new ErroEstado("Use um par por linha, com um único ->.");
+      }
+      return [partesSeta[0], partesSeta[1]];
+    }
+    if (linha.indexOf(":") !== -1) {
+      var posicaoDoisPontos = linha.indexOf(":");
+      return [linha.slice(0, posicaoDoisPontos), linha.slice(posicaoDoisPontos + 1)];
+    }
+    if (linha.indexOf(",") !== -1) {
+      var posicaoVirgula = linha.indexOf(",");
+      return [linha.slice(0, posicaoVirgula), linha.slice(posicaoVirgula + 1)];
+    }
+    var tokens = linha.split(/\s+/);
+    if (tokens.length !== 2) {
+      throw new ErroEstado(
+        "Use duas pessoas por linha, separadas por ->, :, vírgula, 'tirou' ou um espaço."
+      );
+    }
+    return [tokens[0], tokens[1]];
   }
 
-  async function mapasAnteriores(estado, anoAtual) {
-    var limite = Number(anoAtual);
-    var anos = Object.keys(estado.amigoOculto.anos)
-      .map(Number)
-      .filter(function (ano) {
-        return (
-          ano < limite &&
-          estado.amigoOculto.anos[String(ano)].sorteadoEm
+  function analisarParesHistoricos(texto, participantes) {
+    var permitidos = new Set(participantes || []);
+    var pares = {};
+    var alvos = new Set();
+    var linhas = String(texto || "").split(/\r?\n/);
+    var numeroLinha;
+    for (numeroLinha = 0; numeroLinha < linhas.length; numeroLinha += 1) {
+      var linha = linhas[numeroLinha].trim();
+      if (!linha || linha.charAt(0) === "#") {
+        continue;
+      }
+      var numero = numeroLinha + 1;
+      var partes;
+      try {
+        partes = separarLinhaDePares(linha);
+      } catch (erro) {
+        throw new ErroEstado("Linha " + numero + ": " + erro.message);
+      }
+      var doador = Sorteio.normalizarNome(partes[0]);
+      var alvo = Sorteio.normalizarNome(partes[1]);
+      if (!doador || !alvo) {
+        throw new ErroEstado("Linha " + numero + ": faltou um dos nomes.");
+      }
+      if (!permitidos.has(doador)) {
+        throw new ErroEstado(
+          "Linha " + numero + ": nome desconhecido no grupo: " + doador + "."
         );
+      }
+      if (!permitidos.has(alvo)) {
+        throw new ErroEstado(
+          "Linha " + numero + ": nome desconhecido no grupo: " + alvo + "."
+        );
+      }
+      if (doador === alvo) {
+        throw new ErroEstado(
+          "Linha " + numero + ": " + doador + " não pode tirar a si mesmo."
+        );
+      }
+      if (pares[doador]) {
+        throw new ErroEstado(
+          "Linha " + numero + ": " + doador + " aparece mais de uma vez."
+        );
+      }
+      if (alvos.has(alvo)) {
+        throw new ErroEstado(
+          "Linha " + numero + ": " + alvo + " é tirado por mais de uma pessoa."
+        );
+      }
+      pares[doador] = alvo;
+      alvos.add(alvo);
+    }
+    if (Object.keys(pares).length === 0) {
+      throw new ErroEstado("Cole pelo menos um par da edição passada.");
+    }
+    var conjuntoDoadores = new Set(Object.keys(pares));
+    conjuntoDoadores.forEach(function (nome) {
+      if (!alvos.has(nome)) {
+        throw new ErroEstado(
+          "Os pares não formam uma volta completa: " + nome + " não é tirado por ninguém."
+        );
+      }
+    });
+    alvos.forEach(function (nome) {
+      if (!conjuntoDoadores.has(nome)) {
+        throw new ErroEstado(
+          "Os pares não formam uma volta completa: " + nome + " não tira ninguém."
+        );
+      }
+    });
+    return pares;
+  }
+
+  function formatarParesHistoricos(pares) {
+    return Object.keys(pares || {})
+      .sort()
+      .map(function (nome) {
+        return nome + " -> " + pares[nome];
       })
-      .sort(function (a, b) {
-        return a - b;
+      .join("\n");
+  }
+
+  function validarViradaPassada(virada, data) {
+    var atual = Sorteio.viradaAtual(data);
+    exigir(
+      viradaConsecutiva(virada),
+      "Use o formato 2025-2026 para a edição passada."
+    );
+    exigir(
+      virada < atual,
+      "A edição passada precisa ser antes da virada atual (" + atual + ")."
+    );
+    return atual;
+  }
+
+  function adicionarHistoricoManual(estado, virada, texto, data) {
+    var amigo = estado.amigoOculto;
+    var normalizada = String(virada || "").trim();
+    exigir(
+      !amigo.edicoes[normalizada],
+      "A virada " + normalizada + " já está cadastrada no app."
+    );
+    validarViradaPassada(normalizada, data);
+    exigir(
+      !amigo.historicoManual[normalizada],
+      "A edição passada " + normalizada + " já foi adicionada."
+    );
+    var participantes = amigo.pessoas.map(function (pessoa) {
+      return pessoa.nome;
+    });
+    var pares = analisarParesHistoricos(texto, participantes);
+    amigo.historicoManual[normalizada] = { virada: normalizada, pares: pares };
+    return amigo.historicoManual[normalizada];
+  }
+
+  function atualizarHistoricoManual(estado, viradaAntiga, viradaNova, texto, data) {
+    var amigo = estado.amigoOculto;
+    exigir(
+      amigo.historicoManual[viradaAntiga],
+      "A edição passada " + viradaAntiga + " não existe."
+    );
+    var normalizada = String(viradaNova || "").trim();
+    exigir(
+      !amigo.edicoes[normalizada],
+      "A virada " + normalizada + " já está cadastrada no app."
+    );
+    validarViradaPassada(normalizada, data);
+    if (normalizada !== viradaAntiga) {
+      exigir(
+        !amigo.historicoManual[normalizada],
+        "A edição passada " + normalizada + " já foi adicionada."
+      );
+    }
+    var participantes = amigo.pessoas.map(function (pessoa) {
+      return pessoa.nome;
+    });
+    var pares = analisarParesHistoricos(texto, participantes);
+    if (normalizada !== viradaAntiga) {
+      delete amigo.historicoManual[viradaAntiga];
+    }
+    amigo.historicoManual[normalizada] = { virada: normalizada, pares: pares };
+    return amigo.historicoManual[normalizada];
+  }
+
+  function removerHistoricoManual(estado, virada) {
+    var amigo = estado.amigoOculto;
+    if (!amigo.historicoManual[virada]) {
+      return false;
+    }
+    delete amigo.historicoManual[virada];
+    return true;
+  }
+
+  function mapasDeHistoricoUsado(historicoUsado) {
+    return Object.keys(historicoUsado || {})
+      .sort()
+      .map(function (virada) {
+        return { virada: virada, mapa: historicoUsado[virada] };
       });
+  }
+
+  async function derivarMapaDaEdicao(estado, edicao) {
+    if (edicao.pares) {
+      return edicao.pares;
+    }
+    exigir(edicao.sorteadoEm, "A edição " + edicao.virada + " ainda não foi sorteada.");
+    return Sorteio.derivarMapa({
+      semente: edicao.semente,
+      participantes: edicao.participantes,
+      regra: edicao.regra,
+      mapasAnteriores: mapasDeHistoricoUsado(edicao.historicoUsado)
+    });
+  }
+
+  async function mapasHistoricos(estado, virada) {
+    var amigo = estado.amigoOculto;
+    var limite = String(virada || Sorteio.viradaAtual());
     var mapas = [];
+    var chavesEdicoes = Object.keys(amigo.edicoes).filter(function (chave) {
+      return chave < limite && amigo.edicoes[chave].sorteadoEm;
+    });
     var indice;
-    for (indice = 0; indice < anos.length; indice += 1) {
-      var ano = anos[indice];
-      var registro = estado.amigoOculto.anos[String(ano)];
+    for (indice = 0; indice < chavesEdicoes.length; indice += 1) {
+      var chave = chavesEdicoes[indice];
       mapas.push({
-        ano: ano,
-        mapa: await Sorteio.derivarMapa({
-          semente: registro.semente,
-          participantes: registro.participantes,
-          regra: registro.regra,
-          mapasAnteriores: mapas
-        })
+        virada: chave,
+        mapa: await derivarMapaDaEdicao(estado, amigo.edicoes[chave])
       });
     }
+    Object.keys(amigo.historicoManual).forEach(function (chave) {
+      if (chave < limite) {
+        mapas.push({
+          virada: chave,
+          mapa: amigo.historicoManual[chave].pares
+        });
+      }
+    });
+    mapas.sort(function (a, b) {
+      return a.virada.localeCompare(b.virada);
+    });
+    var vistas = new Set();
+    mapas.forEach(function (item) {
+      exigir(
+        !vistas.has(item.virada),
+        "A virada " + item.virada + " aparece duas vezes no histórico."
+      );
+      vistas.add(item.virada);
+    });
     return mapas;
   }
 
-  async function derivarMapaDoAno(estado, ano) {
-    var registro = obterAno(estado, ano);
-    exigir(registro, "O ano " + ano + " não está cadastrado.");
-    exigir(registro.sorteadoEm, "O ano " + ano + " ainda não foi sorteado.");
-    return Sorteio.derivarMapa({
-      semente: registro.semente,
-      participantes: registro.participantes,
-      regra: registro.regra,
-      mapasAnteriores: await mapasAnteriores(estado, ano)
+  async function contagemDaEdicao(estado, edicao) {
+    var mapas;
+    if (edicao.sorteadoEm) {
+      mapas = mapasDeHistoricoUsado(edicao.historicoUsado);
+    } else {
+      mapas = await mapasHistoricos(estado, edicao.virada);
+    }
+    return Sorteio.contarSorteios(
+      edicao.participantes,
+      Sorteio.paresProibidos(edicao.regra, mapas)
+    );
+  }
+
+  function historicoUsadoParaRegra(regra, mapas) {
+    var usados = Sorteio.selecionarMapas(regra, mapas);
+    var resultado = {};
+    usados.forEach(function (item) {
+      resultado[item.virada] = item.mapa;
     });
+    return resultado;
+  }
+
+  function registrarSorteioDaEdicao(edicao, dados) {
+    exigir(!edicao.sorteadoEm, "Esta edição já foi sorteada.");
+    edicao.semente = dados.semente;
+    edicao.payloads = Object.assign({}, dados.cargas);
+    edicao.sorteadoEm = new Date().toISOString();
+    edicao.historicoUsado = Object.assign({}, dados.historicoUsado);
+    return edicao;
   }
 
   function exportarBackup(estado) {
     return JSON.stringify(estado.amigoOculto, null, 2);
   }
 
-  function importarBackup(texto) {
+  function importarBackup(texto, data) {
     var dados;
     try {
       dados = JSON.parse(texto);
     } catch (erro) {
       throw new ErroEstado("O arquivo não é um JSON válido.");
     }
+    var importado;
     if (dados && typeof dados === "object" && dados.amigoOculto) {
-      return validarEstado(dados);
+      importado = validarEstado(dados);
+    } else {
+      importado = {
+        versao: VERSAO,
+        amigoOculto: validarAmigoOculto(dados)
+      };
     }
-    return {
-      versao: VERSAO,
-      amigoOculto: validarAmigoOculto(dados)
-    };
+    garantirEdicaoAtual(importado, data);
+    return importado;
   }
 
   return {
     CHAVE_ARMAZENAMENTO: CHAVE_ARMAZENAMENTO,
     CHAVE_PARTICIPANTE: CHAVE_PARTICIPANTE,
     VERSAO: VERSAO,
+    AVISO_BACKUP: AVISO_BACKUP,
     ErroEstado: ErroEstado,
     estadoVazio: estadoVazio,
     urlAtual: urlAtual,
@@ -739,17 +1117,23 @@
     adicionarPessoa: adicionarPessoa,
     removerPessoa: removerPessoa,
     atualizarChavePessoa: atualizarChavePessoa,
-    proximoAno: proximoAno,
-    adicionarAno: adicionarAno,
-    obterAno: obterAno,
-    atualizarParticipantesDoAno: atualizarParticipantesDoAno,
-    atualizarChaveDoAno: atualizarChaveDoAno,
+    garantirEdicaoAtual: garantirEdicaoAtual,
+    obterEdicao: obterEdicao,
+    listarEdicoes: listarEdicoes,
+    atualizarRegraDaEdicao: atualizarRegraDaEdicao,
     statusChavesDoGrupo: statusChavesDoGrupo,
-    statusChavesDoAno: statusChavesDoAno,
+    statusChavesDaEdicao: statusChavesDaEdicao,
     podeSortear: podeSortear,
-    registrarSorteioDoAno: registrarSorteioDoAno,
-    mapasAnteriores: mapasAnteriores,
-    derivarMapaDoAno: derivarMapaDoAno,
+    analisarParesHistoricos: analisarParesHistoricos,
+    formatarParesHistoricos: formatarParesHistoricos,
+    adicionarHistoricoManual: adicionarHistoricoManual,
+    atualizarHistoricoManual: atualizarHistoricoManual,
+    removerHistoricoManual: removerHistoricoManual,
+    mapasHistoricos: mapasHistoricos,
+    derivarMapaDaEdicao: derivarMapaDaEdicao,
+    contagemDaEdicao: contagemDaEdicao,
+    historicoUsadoParaRegra: historicoUsadoParaRegra,
+    registrarSorteioDaEdicao: registrarSorteioDaEdicao,
     exportarBackup: exportarBackup,
     importarBackup: importarBackup,
     validarEstado: validarEstado,

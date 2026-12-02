@@ -9,7 +9,10 @@
  * mensagens: para abrir, cada pessoa precisa da própria chave privada.
  *
  * A regra é simples: ninguém tira a si mesmo, e o grupo escolhe se quer evitar
- * repetir pares do ano anterior, de todos os anos, ou não se importar com isso.
+ * repetir pares da última edição cadastrada ou de todas as edições.
+ *
+ * A unidade do sorteio é a virada, que cobre dois anos. A virada 2026-2027,
+ * por exemplo, é a confraternização de dezembro de 2026 e o começo de 2027.
  */
 
 (function (raiz, fabrica) {
@@ -20,7 +23,7 @@
   }
 })(typeof globalThis !== "undefined" ? globalThis : this, function (Criptografia) {
   var MAX_TENTATIVAS = 10000;
-  var REGRAS = ["ano-anterior", "todos", "nenhum"];
+  var REGRAS = ["ultima", "todas"];
 
   var PARAGRAFO_PADRAO =
     "Seu resultado está trancado com criptografia de chave pública: a sua mensagem foi trancada com a chave que você me mandou, e nem eu consigo abrir. Só a sua chave privada, que ficou com você, destranca. Abra o link abaixo: se ele pedir uma chave, cole a sua chave privada e o nome aparece. Ninguém vê a resposta sem ela, nem eu. Depois da troca, o código e os resultados ficam públicos para auditoria.";
@@ -48,6 +51,22 @@
     return "VOCE TIROU: " + nome;
   }
 
+  // Diz qual é a virada de agora. De julho em diante, a virada é ano-ano+1;
+  // de janeiro a junho, ainda é a virada que começou no ano anterior.
+  function viradaAtual(data) {
+    var referencia = data || new Date();
+    var ano = referencia.getFullYear();
+    var mes = referencia.getMonth() + 1;
+    if (mes >= 7) {
+      return ano + "-" + (ano + 1);
+    }
+    return ano - 1 + "-" + ano;
+  }
+
+  function viradaValida(valor) {
+    return /^\d{4}-\d{4}$/.test(String(valor || ""));
+  }
+
   function montarLink(urlDoApp, carga) {
     var base = String(urlDoApp === null || urlDoApp === undefined ? "" : urlDoApp)
       .replace(/#.*$/, "")
@@ -56,12 +75,12 @@
   }
 
   function montarMensagem(opcoes) {
-    var ano = opcoes.ano;
+    var virada = opcoes.virada;
     var paragrafo = opcoes.paragrafo || PARAGRAFO_PADRAO;
     var link = montarLink(opcoes.urlDoApp, opcoes.carga);
     return (
       "AMIGO OCULTO " +
-      ano +
+      virada +
       "\n\n" +
       paragrafo +
       "\n\n" +
@@ -85,22 +104,24 @@
     return a.length - b.length;
   }
 
-  function paresProibidos(regra, mapasAnteriores) {
-    var proibidos = new Set();
+  function selecionarMapas(regra, mapasAnteriores) {
     var ordenados = (mapasAnteriores || [])
       .slice()
       .sort(function (a, b) {
-        return a.ano - b.ano;
+        return String(a.virada).localeCompare(String(b.virada));
       });
-    var usados = [];
-    if (regra === "ano-anterior") {
-      if (ordenados.length > 0) {
-        usados = [ordenados[ordenados.length - 1]];
-      }
-    } else if (regra === "todos") {
-      usados = ordenados;
+    if (regra === "ultima") {
+      return ordenados.length > 0 ? [ordenados[ordenados.length - 1]] : [];
     }
-    usados.forEach(function (item) {
+    if (regra === "todas") {
+      return ordenados;
+    }
+    return [];
+  }
+
+  function paresProibidos(regra, mapasAnteriores) {
+    var proibidos = new Set();
+    selecionarMapas(regra, mapasAnteriores).forEach(function (item) {
       Object.keys(item.mapa).forEach(function (quem) {
         proibidos.add(quem + "\u0000" + item.mapa[quem]);
       });
@@ -137,7 +158,7 @@
   async function derivarMapa(opcoes) {
     var semente = opcoes.semente;
     var participantes = (opcoes.participantes || []).slice();
-    var regra = opcoes.regra || "ano-anterior";
+    var regra = opcoes.regra || "ultima";
     var mapasAnteriores = opcoes.mapasAnteriores || [];
 
     if (REGRAS.indexOf(regra) === -1) {
@@ -186,7 +207,7 @@
       }
     }
     throw ErroSorteio(
-      "Não existe sorteio válido com essas regras. Tente outra regra ou outro ano."
+      "Não existe sorteio válido com essas regras. Tente outra regra."
     );
   }
 
@@ -228,6 +249,148 @@
     return { mapa: mapa, cargas: cargas, resumos: resumos };
   }
 
+  // Conta exatamente quantos sorteios completos existem. A conta é feita
+  // colocando uma coluna por vez numa máscara de bits: cada pessoa (linha)
+  // escolhe uma pessoa (coluna) ainda livre. O número de linhas já colocadas
+  // é o número de bits ligados na máscara.
+  //
+  // Também conta quantas opções cada pessoa tem em pelo menos um sorteio
+  // completo. Isso não é a mesma coisa que contar alvos permitidos: um alvo
+  // pode existir na linha mas não fechar um sorteio completo.
+  function contarSorteios(participantes, proibidos) {
+    var nomes = (participantes || []).slice();
+    var totalPessoas = nomes.length;
+    if (new Set(nomes).size !== nomes.length) {
+      return { exato: true, total: 0, porPessoa: nomes.map(function () { return 0; }) };
+    }
+    if (totalPessoas < 2) {
+      return { exato: true, total: 0, porPessoa: nomes.map(function () { return 0; }) };
+    }
+    if (totalPessoas > 16) {
+      return { exato: false, total: null, porPessoa: null };
+    }
+
+    var conjunto =
+      proibidos instanceof Set ? proibidos : new Set(proibidos || []);
+    var limite = 1 << totalPessoas;
+    var bits = new Uint8Array(limite);
+    var mascarasPorBits = [];
+    var indiceBits;
+    for (indiceBits = 0; indiceBits <= totalPessoas; indiceBits += 1) {
+      mascarasPorBits.push([]);
+    }
+    var mascara;
+    for (mascara = 0; mascara < limite; mascara += 1) {
+      if (mascara > 0) {
+        bits[mascara] = bits[mascara >> 1] + (mascara & 1);
+      }
+      mascarasPorBits[bits[mascara]].push(mascara);
+    }
+
+    // Caminho da esquerda: primeiras linhas já colocadas.
+    var daEsquerda = new Float64Array(limite);
+    daEsquerda[0] = 1;
+    var linha;
+    for (linha = 0; linha < totalPessoas; linha += 1) {
+      var mascarasDaLinha = mascarasPorBits[linha];
+      var posicaoMascara;
+      for (posicaoMascara = 0; posicaoMascara < mascarasDaLinha.length; posicaoMascara += 1) {
+        mascara = mascarasDaLinha[posicaoMascara];
+        var valor = daEsquerda[mascara];
+        if (!valor) {
+          continue;
+        }
+        var nomeDaLinha = nomes[linha];
+        var coluna;
+        for (coluna = 0; coluna < totalPessoas; coluna += 1) {
+          var bitColuna = 1 << coluna;
+          if (mascara & bitColuna) {
+            continue;
+          }
+          if (coluna === linha) {
+            continue;
+          }
+          if (conjunto.has(nomeDaLinha + "\u0000" + nomes[coluna])) {
+            continue;
+          }
+          daEsquerda[mascara | bitColuna] += valor;
+        }
+      }
+    }
+
+    var total = daEsquerda[limite - 1];
+
+    // Caminho da direita: últimas linhas que ainda faltam colocar.
+    var daDireita = new Float64Array(limite);
+    daDireita[0] = 1;
+    var tamanho;
+    for (tamanho = 1; tamanho <= totalPessoas; tamanho += 1) {
+      var mascarasDoTamanho = mascarasPorBits[tamanho];
+      var posicaoDireita;
+      for (posicaoDireita = 0; posicaoDireita < mascarasDoTamanho.length; posicaoDireita += 1) {
+        var mascaraDireita = mascarasDoTamanho[posicaoDireita];
+        var linhaDireita = totalPessoas - tamanho;
+        var nomeDireita = nomes[linhaDireita];
+        var somaDireita = 0;
+        var colunaDireita;
+        for (colunaDireita = 0; colunaDireita < totalPessoas; colunaDireita += 1) {
+          var bitDireita = 1 << colunaDireita;
+          if (!(mascaraDireita & bitDireita)) {
+            continue;
+          }
+          if (colunaDireita === linhaDireita) {
+            continue;
+          }
+          if (conjunto.has(nomeDireita + "\u0000" + nomes[colunaDireita])) {
+            continue;
+          }
+          somaDireita += daDireita[mascaraDireita ^ bitDireita];
+        }
+        daDireita[mascaraDireita] = somaDireita;
+      }
+    }
+
+    var porPessoa = new Array(totalPessoas);
+    var pessoa;
+    for (pessoa = 0; pessoa < totalPessoas; pessoa += 1) {
+      var opcoes = 0;
+      var alvo;
+      for (alvo = 0; alvo < totalPessoas; alvo += 1) {
+        if (pessoa === alvo) {
+          continue;
+        }
+        if (conjunto.has(nomes[pessoa] + "\u0000" + nomes[alvo])) {
+          continue;
+        }
+        var somaComAlvo = 0;
+        var mascarasPessoa = mascarasPorBits[pessoa];
+        var posicaoPessoa;
+        for (posicaoPessoa = 0; posicaoPessoa < mascarasPessoa.length; posicaoPessoa += 1) {
+          var mascaraPessoa = mascarasPessoa[posicaoPessoa];
+          if (mascaraPessoa & (1 << alvo)) {
+            continue;
+          }
+          var prefixo = daEsquerda[mascaraPessoa];
+          if (!prefixo) {
+            continue;
+          }
+          var restante =
+            (limite - 1) ^ mascaraPessoa ^ (1 << alvo);
+          var sufixo = daDireita[restante];
+          if (sufixo) {
+            somaComAlvo += prefixo * sufixo;
+          }
+        }
+        if (somaComAlvo > 0) {
+          opcoes += 1;
+        }
+      }
+      porPessoa[pessoa] = opcoes;
+    }
+
+    return { exato: true, total: total, porPessoa: porPessoa };
+  }
+
   return {
     MAX_TENTATIVAS: MAX_TENTATIVAS,
     REGRAS: REGRAS,
@@ -235,9 +398,14 @@
     ErroSorteio: ErroSorteio,
     normalizarNome: normalizarNome,
     textoPlano: textoPlano,
+    viradaAtual: viradaAtual,
+    viradaValida: viradaValida,
     montarLink: montarLink,
     montarMensagem: montarMensagem,
+    selecionarMapas: selecionarMapas,
+    paresProibidos: paresProibidos,
     derivarMapa: derivarMapa,
+    contarSorteios: contarSorteios,
     sortear: sortear,
     resumoCarga: resumoCarga
   };

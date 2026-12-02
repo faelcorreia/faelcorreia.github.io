@@ -1,4 +1,4 @@
-# Relevador de Amigo Oculto
+# Revelador de Amigo Oculto
 
 Aplicativo estático de amigo oculto em que ninguém vê o resultado antes da hora — nem quem organiza.
 Tudo roda no navegador, sem servidor, sem banco de dados, sem dependências e sem etapa de build.
@@ -11,11 +11,11 @@ quanto aberto direto do disco por `file://`.
 
 Não é preciso instalar nada nem rodar comando de build. O site é composto por:
 
-- `index.html`: a página.
+- `index.html`: a página e o conteúdo do Método.
 - `css/estilo.css`: o visual.
 - `js/criptografia.js`: as contas de chaves e de mensagens trancadas.
-- `js/sorteio.js`: o sorteio, as regras e o texto da mensagem.
-- `js/estado.js`: o que fica guardado no navegador e o backup.
+- `js/sorteio.js`: o sorteio, as regras, a contagem de possibilidades e o texto da mensagem.
+- `js/estado.js`: o grupo, as edições, o histórico manual e o backup.
 - `js/tela.js`: as telas e a navegação.
 - `manifest.webmanifest`: o manifesto do PWA.
 - `sw.js`: o service worker que guarda o app para abrir sem internet.
@@ -29,11 +29,11 @@ Quem organiza:
 
 1. Em **Pessoas**, cadastra o nome de cada pessoa. Cada pessoa gera a própria chave no aparelho dela e
    manda só a chave pública. Cole a chave no campo da pessoa e confira a impressão digital.
-2. Em **Anos**, crie o ano. Ele copia as pessoas e as chaves do grupo. Ajuste a regra se quiser.
-3. No ano, complete as chaves que faltarem, escolha a regra e toque em **Sortear**.
+2. A virada atual já existe. A edição atual usa as pessoas e as chaves do grupo até o sorteio.
+3. Em **Edições**, escolha a regra, veja as chances e toque em **Sortear**.
 4. Depois do sorteio, cada pessoa tem **Copiar mensagem** e **Copiar link**. O site não mostra quem
    tirou quem.
-5. Em **Backup**, exporte o arquivo para trocar de aparelho ou guardar os anos.
+5. Em **Backup**, exporte o arquivo para trocar de aparelho ou guardar as edições.
 
 Quem participa:
 
@@ -42,14 +42,33 @@ Quem participa:
    para quem organiza.
 3. Cola o código e a chave privada e toca em **Ver**.
 
+## Edições e viradas
+
+A unidade do sorteio é a virada, no formato `2026-2027`. A virada atual é calculada pelo mês:
+
+- de julho em diante: `ano-ano+1`;
+- de janeiro a junho: `ano-1-ano`.
+
+Existe uma edição por virada. A edição atual nasce pronta e acompanha o grupo até o sorteio. As
+edições passadas ficam como história:
+
+- edições sorteadas neste app, com mensagens e sementes;
+- edições passadas digitadas à mão, só com os pares.
+
+O histórico manual aceita `PESSOA1 tirou PESSOA2`, `PESSOA1 -> PESSOA2`, `PESSOA1: PESSOA2`, `PESSOA1,PESSOA2` ou `PESSOA1 PESSOA2`. Os
+pares precisam formar uma volta completa e os nomes precisam existir no grupo.
+
 ## Regras do sorteio
 
 - Ninguém tira a si mesmo.
-- **ano-anterior**: não repete o par do ano anterior que foi sorteado.
-- **todos**: não repete par de nenhum ano cadastrado.
-- **nenhum**: só impede tirar a si mesmo.
+- **Só a última edição cadastrada**: não repete o par da edição mais recente antes da atual.
+- **Todas as edições cadastradas**: não repete par de nenhuma edição anterior.
 
-O sorteio é feito a partir de uma semente de 32 bytes. A mesma semente e as mesmas pessoas produzem o
+A tela da edição mostra as regras do tabuleiro e as chances: o número exato de sorteios completos e
+quantas opções cada pessoa tem. A conta é exata até 16 pessoas; acima disso o app mostra “mais de 1
+milhão”.
+
+O sorteio é feito a partir de uma semente de 32 bytes. A mesma semente e o mesmo histórico produzem o
 mesmo resultado, o que permite conferir depois. O mapa de quem tirou quem não é guardado.
 
 ## Criptografia
@@ -64,6 +83,17 @@ mesmo resultado, o que permite conferir depois. O mapa de quem tirou quem não �
 O organizador recebe só chaves públicas. O backup guarda as sementes; por isso, quem tiver o arquivo
 pode refazer o sorteio. Guarde o backup com cuidado.
 
+## Endereço dos links
+
+Em `http://` e `https://`, o endereço usado nos links é o da própria página, mostrado só para leitura.
+Em `file://`, o campo fica editável para o dono trocar pelo endereço publicado antes de copiar as
+mensagens.
+
+## Método
+
+O **Método** abre numa janela por cima da tela atual. Fecha pelo X, pela tecla Esc ou clicando fora.
+O foco fica preso na janela enquanto ela está aberta e volta para o botão que a abriu ao fechar.
+
 ## PWA e uso sem internet
 
 O `sw.js` guarda os arquivos do app na primeira visita. Depois disso, o site abre sem internet. O
@@ -73,14 +103,11 @@ service worker só guarda arquivos fixos; pessoas, chaves, sementes e mensagens 
 Ao publicar uma mudança, troque o número no fim da linha `VERSAO` em `sw.js`. É assim que o
 navegador percebe que existe uma versão nova e mostra o aviso para recarregar.
 
-O registro do service worker é feito dentro de `try/catch`. Em `file://` e em janela privada, o app
-continua funcionando mesmo quando o navegador não permite instalar o service worker.
-
 ## Backup
 
-O arquivo de backup é um JSON com o grupo inteiro: nome, pessoas, chaves públicas, anos, sementes e
-mensagens. Ele não inclui a chave privada pessoal guardada no navegador. A importação valida o
-formato e só substitui os dados depois de uma confirmação.
+O backup é um JSON com o grupo inteiro: pessoas, chaves públicas, edições, mensagens e sementes. Ele
+não inclui a chave privada pessoal guardada no navegador. A importação valida o formato e só substitui
+os dados depois de uma confirmação.
 
 ## Testes
 

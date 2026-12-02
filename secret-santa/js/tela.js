@@ -4,8 +4,8 @@
  * Esta parte desenha as telas. Ela não faz conta de criptografia nem decide
  * regra de sorteio: só mostra as coisas e chama as outras partes.
  *
- * A navegação usa o pedaço depois do "#" no endereço. Assim o site funciona
- * igual em file://, em localhost e no GitHub Pages, sem servidor e sem build.
+ * A navegação usa o pedaço depois do "#" no endereço. O Método é uma janela
+ * por cima da tela atual, para não interromper o que a pessoa estava fazendo.
  */
 
 (function (raiz, fabrica) {
@@ -27,8 +27,11 @@
   var conteudoApp = null;
   var urlDoAppEditado = "";
   var avisoGlobal = "";
+  var viradaManualEditando = "";
   var registroAtualizacao = null;
   var recarregarAoAtivar = false;
+  var TEXTO_REGRAS_TABULEIRO =
+    "Ninguém tira a si mesmo. Nenhum par se repete com a edição anterior (ou com todas, conforme a escolha). Cada pessoa tira exatamente uma pessoa e é tirada por exatamente uma.";
 
   function criar(tag, opcoes, filhos) {
     var elemento = document.createElement(tag);
@@ -217,8 +220,46 @@
     }, 1000);
   }
 
+  function formatarNumero(valor) {
+    return Number(valor).toLocaleString("pt-BR");
+  }
+
+  function formatarTamanho(bytes) {
+    if (bytes < 1024) {
+      return bytes + " B";
+    }
+    if (bytes < 1024 * 1024) {
+      return Math.round(bytes / 1024) + " KB";
+    }
+    return (bytes / (1024 * 1024)).toFixed(1).replace(".", ",") + " MB";
+  }
+
+  function iconeArquivo() {
+    var espaco = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(espaco, "svg");
+    svg.setAttribute("class", "icone-arquivo");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    var caminho = document.createElementNS(espaco, "path");
+    caminho.setAttribute(
+      "d",
+      "M8 12.5l6.5-6.5a3 3 0 1 1 4.2 4.2l-8.5 8.5a5 5 0 1 1-7.1-7.1l7.5-7.5"
+    );
+    caminho.setAttribute("fill", "none");
+    caminho.setAttribute("stroke", "currentColor");
+    caminho.setAttribute("stroke-width", "2");
+    caminho.setAttribute("stroke-linecap", "round");
+    caminho.setAttribute("stroke-linejoin", "round");
+    svg.appendChild(caminho);
+    return svg;
+  }
+
   function urlParaLinks() {
-    return (urlDoAppEditado || Estado.urlAtual()).replace(/#.*$/, "");
+    if (window.location.protocol === "file:") {
+      return (urlDoAppEditado || Estado.urlAtual()).replace(/#.*$/, "");
+    }
+    return Estado.urlAtual().replace(/#.*$/, "");
   }
 
   function salvar() {
@@ -227,7 +268,7 @@
 
   function irPara(destino) {
     if (window.location.hash === destino) {
-      renderizar();
+      renderizar(false);
       return;
     }
     window.location.hash = destino;
@@ -250,18 +291,21 @@
     var partes = bruto.split("/").filter(function (parte) {
       return parte.length > 0;
     });
-    if (partes[0] === "metodo") {
-      return { tipo: "metodo" };
-    }
     if (partes[0] === "sorteado") {
       return { tipo: "sorteado", carga: "" };
     }
     if (partes[0] === "sorteador") {
-      if (partes[1] === "ano" && partes[2]) {
-        return { tipo: "ano", ano: partes[2] };
+      if (partes[1] === "edicao" && partes[2]) {
+        return { tipo: "edicao", virada: partes[2] };
       }
-      if (partes[1] === "anos") {
-        return { tipo: "sorteador", aba: "anos" };
+      if (partes[1] === "ano" && partes[2]) {
+        var anoAntigo = Number(partes[2]);
+        if (anoAntigo) {
+          return { tipo: "edicao", virada: anoAntigo + "-" + (anoAntigo + 1) };
+        }
+      }
+      if (partes[1] === "edicoes" || partes[1] === "anos") {
+        return { tipo: "sorteador", aba: "edicoes" };
       }
       if (partes[1] === "backup") {
         return { tipo: "sorteador", aba: "backup" };
@@ -276,10 +320,8 @@
     var destino = "";
     if (rota.tipo === "sorteado" || rota.tipo === "sorteador") {
       destino = "#/";
-    } else if (rota.tipo === "ano") {
-      destino = "#/sorteador/anos";
-    } else if (rota.tipo === "metodo") {
-      destino = "#/";
+    } else if (rota.tipo === "edicao") {
+      destino = "#/sorteador/edicoes";
     }
     if (destino) {
       voltar.href = destino;
@@ -290,20 +332,20 @@
   }
 
   function temDados() {
+    var amigo = estado.amigoOculto;
     return (
-      estado.amigoOculto.pessoas.length > 0 ||
-      Object.keys(estado.amigoOculto.anos).length > 0
+      amigo.pessoas.length > 0 ||
+      Object.keys(amigo.historicoManual).length > 0 ||
+      Object.keys(amigo.edicoes).some(function (virada) {
+        return amigo.edicoes[virada].sorteadoEm;
+      })
     );
   }
 
   function rotuloRegra(regra) {
-    if (regra === "todos") {
-      return "não repetir par de nenhum ano";
-    }
-    if (regra === "nenhum") {
-      return "só não tirar a si mesmo";
-    }
-    return "não repetir o ano anterior";
+    return regra === "todas"
+      ? "todas as edições cadastradas"
+      : "só a última edição cadastrada";
   }
 
   function formatarData(iso) {
@@ -317,12 +359,56 @@
     }
   }
 
+  function descreverContagem(resultado, participantes) {
+    var totalPessoas = participantes.length;
+    if (!resultado.exato) {
+      return (
+        "Com " +
+        totalPessoas +
+        " pessoas e essas regras: mais de 1 milhão de sorteios possíveis. Muitas opções por pessoa."
+      );
+    }
+    if (resultado.total === 0) {
+      return (
+        "Com " +
+        totalPessoas +
+        " pessoas e essas regras: 0 sorteios possíveis. Ajuste a regra ou o histórico."
+      );
+    }
+    var texto =
+      "Com " +
+      totalPessoas +
+      " pessoas e essas regras: " +
+      formatarNumero(resultado.total) +
+      (resultado.total === 1 ? " sorteio possível." : " sorteios possíveis.");
+    var opcoes = resultado.porPessoa || [];
+    var menor = Math.min.apply(null, opcoes);
+    var maior = Math.max.apply(null, opcoes);
+    if (menor === maior) {
+      texto +=
+        " Cada pessoa tem " +
+        menor +
+        (menor === 1 ? " opção." : " opções.");
+    } else {
+      texto +=
+        " Opções por pessoa: " +
+        participantes
+          .map(function (nome, indice) {
+            return nome + " " + opcoes[indice];
+          })
+          .join(" · ") +
+        ".";
+    }
+    return texto;
+  }
+
   function telaInicio() {
     var pilha = criar("div", { classe: "pilha" });
+    var virada = Sorteio.viradaAtual();
     var cartao = criar("section", { classe: "cartao inicio" }, [
       titulo(1, "Você é o sorteador ou o sorteado?", "titulo-principal"),
       paragrafo(
-        "Um amigo oculto em que ninguém vê o resultado antes da hora.",
+        "Uma virada de amigo oculto em que ninguém vê o resultado antes da hora.",
         "subtitulo"
       ),
       criar("div", { classe: "escolhas" }, [
@@ -330,7 +416,7 @@
           "a",
           {
             classe: "escolha",
-            atributos: { href: "#/sorteador/pessoas" }
+            atributos: { href: "#/sorteador/edicao/" + virada }
           },
           [
             criar("span", { classe: "escolha-texto" }, [
@@ -370,7 +456,7 @@
         criar("p", { classe: "continuar" }, [
           criar("a", {
             texto: "Continuar como sorteador",
-            atributos: { href: "#/sorteador/anos" }
+            atributos: { href: "#/sorteador/edicao/" + virada }
           })
         ])
       );
@@ -454,7 +540,10 @@
         statusCopiaPrivada
       ])
     );
-    var rotuloLembrar = criar("label", { classe: "caixa-marcar", atributos: { for: "lembrar" } }, [
+    var rotuloLembrar = criar("label", {
+      classe: "caixa-marcar",
+      atributos: { for: "lembrar" }
+    }, [
       lembrar,
       criar("span", { texto: "guardar neste navegador" })
     ]);
@@ -633,7 +722,7 @@
     fragmento.appendChild(cartaoResultado);
     fragmento.appendChild(
       paragrafo(
-        "Quer entender o que acontece por dentro? Leia o Método.",
+        "Quer entender o que acontece por dentro? Abra o Método no topo da página.",
         "dica"
       )
     );
@@ -649,7 +738,7 @@
     var fragmento = document.createDocumentFragment();
     var abas = [
       ["pessoas", "Pessoas"],
-      ["anos", "Anos"],
+      ["edicoes", "Edições"],
       ["backup", "Backup"]
     ];
     var barra = criar("nav", {
@@ -668,8 +757,8 @@
       );
     });
     fragmento.appendChild(barra);
-    if (aba === "anos") {
-      fragmento.appendChild(telaAnos());
+    if (aba === "edicoes") {
+      fragmento.appendChild(telaEdicoes());
     } else if (aba === "backup") {
       fragmento.appendChild(telaBackup());
     } else {
@@ -703,7 +792,7 @@
         campo("nome-grupo", "NOME DO GRUPO", campoNomeGrupo),
         statusNomeGrupo,
         paragrafo(
-          "As chaves cadastradas aqui são reaproveitadas nos próximos anos. Se alguém perder a chave e gerar outra, atualize aqui. As mensagens de anos já sorteados continuam presas à chave antiga; isso não é problema, porque elas já foram abertas.",
+          "As chaves cadastradas aqui são reaproveitadas nas próximas edições. Se alguém perder a chave e gerar outra, atualize aqui. As mensagens de edições já sorteadas continuam presas à chave antiga; isso não é problema, porque elas já foram abertas.",
           "dica"
         )
       ])
@@ -718,7 +807,7 @@
       "Adicionar pessoa",
       function () {
         try {
-          Estado.adicionarPessoa(amigo, campoNovaPessoa.value);
+          Estado.adicionarPessoa(estado, campoNovaPessoa.value);
           if (salvar()) {
             irPara("#/sorteador/pessoas");
           }
@@ -759,6 +848,10 @@
     var lista = criar("section", { classe: "cartao" }, [
       titulo(2, "Chaves públicas"),
       paragrafo(
+        "A chave que vale é a que você colar aqui na linha da pessoa. Se alguém mandar uma chave no grupo dizendo ser de outra pessoa, não use: cada um manda a própria e você cola no lugar certo.",
+        "dica"
+      ),
+      paragrafo(
         "Confirme a impressão digital com a pessoa se quiser mais certeza. A mesma chave não pode ser usada por duas pessoas.",
         "dica"
       )
@@ -781,6 +874,12 @@
         classe: "selo" + (info.recebida ? " recebida" : ""),
         texto: info.recebida ? "chave recebida" : "falta a chave"
       });
+      var impressaoEl = paragrafo(
+        info.impressao
+          ? "Impressão digital: " + info.impressao
+          : "Sem chave pública.",
+        "impressao"
+      );
       var linha = criar("div", { classe: "pessoa" }, [
         criar("div", { classe: "pessoa-topo" }, [
           criar("strong", { texto: pessoa.nome }),
@@ -791,12 +890,7 @@
           "CHAVE PÚBLICA",
           campoChave
         ),
-        paragrafo(
-          info.impressao
-            ? "Impressão digital: " + info.impressao
-            : "Sem chave pública.",
-          "impressao"
-        ),
+        impressaoEl,
         statusLinha,
         botao(
           "Remover",
@@ -805,152 +899,334 @@
               !window.confirm(
                 "Remover " +
                   pessoa.nome +
-                  " do grupo? Os anos já sorteados não mudam."
+                  " do grupo? As edições já sorteadas não mudam."
               )
             ) {
               return;
             }
-            Estado.removerPessoa(amigo, pessoa.nome);
+            Estado.removerPessoa(estado, pessoa.nome);
             salvar();
             irPara("#/sorteador/pessoas");
           },
           "perigo"
         )
       ]);
-      campoChave.addEventListener("change", function () {
+
+      var sequenciaChave = 0;
+      async function atualizarLinhaChave() {
+        var minha = sequenciaChave + 1;
+        sequenciaChave = minha;
+        if (!pessoa.chavePublica) {
+          selo.textContent = "falta a chave";
+          selo.className = "selo";
+          impressaoEl.textContent = "Sem chave pública.";
+          return;
+        }
+        var analise = Criptografia.analisarChavePublica(pessoa.chavePublica);
+        if (!analise) {
+          selo.textContent = "falta a chave";
+          selo.className = "selo";
+          impressaoEl.textContent = "Sem chave pública.";
+          return;
+        }
+        var impressao = await Criptografia.impressaoDigital(analise.bruta);
+        if (minha !== sequenciaChave) {
+          return;
+        }
+        selo.textContent = "chave recebida";
+        selo.className = "selo recebida";
+        impressaoEl.textContent = "Impressão digital: " + impressao;
+      }
+
+      var temporizador = null;
+      function processarChave() {
+        if (temporizador) {
+          clearTimeout(temporizador);
+          temporizador = null;
+        }
         try {
-          Estado.atualizarChavePessoa(amigo, pessoa.nome, campoChave.value);
-          if (salvar()) {
-            irPara("#/sorteador/pessoas");
-          }
+          Estado.atualizarChavePessoa(estado, pessoa.nome, campoChave.value);
+          salvar();
+          definirStatus(statusLinha, "", false);
+          atualizarLinhaChave();
         } catch (erro) {
           mostrarErro(statusLinha, erro);
         }
+      }
+      campoChave.addEventListener("input", function () {
+        if (temporizador) {
+          clearTimeout(temporizador);
+        }
+        temporizador = setTimeout(processarChave, 450);
       });
+      campoChave.addEventListener("change", processarChave);
       lista.appendChild(linha);
     });
     fragmento.appendChild(lista);
     return fragmento;
   }
 
-  function telaAnos() {
+  function telaEdicoes() {
+    var amigo = estado.amigoOculto;
+    var lista = Estado.listarEdicoes(estado);
     var fragmento = document.createDocumentFragment();
-    var statusNovoAno = status();
+    var ehArquivo = window.location.protocol === "file:";
     var statusUrl = status();
+    var statusManual = status();
+
+    fragmento.appendChild(titulo(1, "Edições", "titulo-principal"));
+    if (avisoGlobal) {
+      fragmento.appendChild(
+        criar("section", { classe: "cartao" }, [
+          paragrafo(avisoGlobal, "destaque")
+        ])
+      );
+      avisoGlobal = "";
+    }
 
     var campoUrl = criar("input", {
       tipo: "url",
       id: "url-app",
-      valor: urlDoAppEditado || Estado.urlAtual(),
-      atributos: { autocomplete: "off", spellcheck: "false" }
+      valor: ehArquivo ? urlDoAppEditado || Estado.urlAtual() : Estado.urlAtual(),
+      atributos: ehArquivo
+        ? { autocomplete: "off", spellcheck: "false" }
+        : { readonly: "readonly" }
     });
-    campoUrl.addEventListener("change", function () {
-      urlDoAppEditado = campoUrl.value.trim();
-      definirStatus(
-        statusUrl,
-        "Endereço usado nesta sessão. Ele não entra no backup.",
-        false
-      );
-    });
+    if (ehArquivo) {
+      campoUrl.addEventListener("change", function () {
+        urlDoAppEditado = campoUrl.value.trim();
+        definirStatus(statusUrl, "Endereço usado nos links.", false);
+      });
+    }
+    var blocoUrl = criar("section", { classe: "cartao" }, [
+      campo(
+        "url-app",
+        "ENDEREÇO DESTA PÁGINA PARA OS LINKS",
+        campoUrl,
+        ehArquivo
+          ? "Em file://, troque pelo endereço publicado antes de copiar as mensagens."
+          : ""
+      ),
+      statusUrl
+    ]);
+    fragmento.appendChild(blocoUrl);
 
-    fragmento.appendChild(titulo(1, "Anos", "titulo-principal"));
     fragmento.appendChild(
       criar("section", { classe: "cartao" }, [
-        campo(
-          "url-app",
-          "ENDEREÇO DESTA PÁGINA PARA OS LINKS",
-          campoUrl,
-          "Em file://, troque pelo endereço publicado. Este campo vale só nesta sessão."
-        ),
-        statusUrl
-      ])
-    );
-
-    fragmento.appendChild(
-      criar("section", { classe: "cartao" }, [
-        botao(
-          "Novo ano",
-          function () {
-            try {
-              var ano = Estado.proximoAno(estado);
-              Estado.adicionarAno(estado, ano);
-              if (salvar()) {
-                irPara("#/sorteador/ano/" + ano);
-              }
-            } catch (erro) {
-              mostrarErro(statusNovoAno, erro);
+        titulo(2, "Edição atual"),
+        criar(
+          "a",
+          {
+            classe: "edicao-cartao",
+            atributos: {
+              href: "#/sorteador/edicao/" + lista.virada
             }
           },
-          "primario"
+          [
+            criar("span", { classe: "edicao-cartao-texto" }, [
+              criar("strong", { texto: "Virada " + lista.virada }),
+              criar("span", {
+                texto:
+                  lista.atual.participantes.length +
+                  " pessoas · " +
+                  rotuloRegra(lista.atual.regra)
+              }),
+              criar("span", {
+                texto: lista.atual.sorteadoEm
+                  ? "sorteada em " + formatarData(lista.atual.sorteadoEm)
+                  : "pronta para sortear",
+                classe: "dica"
+              })
+            ]),
+            chevron()
+          ]
         ),
-        statusNovoAno,
         paragrafo(
-          "O novo ano copia as pessoas e as chaves que estão no grupo agora.",
+          "A edição atual já existe e acompanha as pessoas e as chaves do grupo até o sorteio.",
           "dica"
         )
       ])
     );
 
-    var anos = Object.keys(estado.amigoOculto.anos)
-      .map(Number)
-      .sort(function (a, b) {
-        return b - a;
+    if (lista.passadas.length > 0) {
+      var passadas = criar("section", { classe: "cartao" }, [
+        titulo(2, "Edições sorteadas")
+      ]);
+      var gradePassadas = criar("div", { classe: "lista-edicoes" });
+      lista.passadas.forEach(function (edicao) {
+        gradePassadas.appendChild(
+          criar(
+            "a",
+            {
+              classe: "edicao-cartao",
+              atributos: {
+                href: "#/sorteador/edicao/" + edicao.virada
+              }
+            },
+            [
+              criar("span", { classe: "edicao-cartao-texto" }, [
+                criar("strong", { texto: "Virada " + edicao.virada }),
+                criar("span", {
+                  texto:
+                    edicao.participantes.length +
+                    " pessoas · " +
+                    rotuloRegra(edicao.regra)
+                }),
+                criar("span", {
+                  texto: "sorteada em " + formatarData(edicao.sorteadoEm),
+                  classe: "dica"
+                })
+              ]),
+              chevron()
+            ]
+          )
+        );
       });
-    if (anos.length === 0) {
-      fragmento.appendChild(
-        criar("section", { classe: "cartao" }, [
-          paragrafo("Nenhum ano cadastrado. Crie o primeiro.", "vazio")
-        ])
-      );
-      return fragmento;
+      passadas.appendChild(gradePassadas);
+      fragmento.appendChild(passadas);
     }
 
-    var lista = criar("div", { classe: "lista-anos" });
-    anos.forEach(function (ano) {
-      var registro = estado.amigoOculto.anos[String(ano)];
-      var data = registro.sorteadoEm
-        ? "sorteado em " + formatarData(registro.sorteadoEm)
-        : "ainda não sorteado";
-      lista.appendChild(
-        criar(
-          "a",
-          {
-            classe: "ano-cartao",
-            atributos: { href: "#/sorteador/ano/" + ano }
-          },
-          [
-            criar("span", { classe: "ano-cartao-texto" }, [
-              criar("strong", { texto: "Ano " + ano }),
+    if (lista.manuais.length > 0) {
+      var manuais = criar("section", { classe: "cartao" }, [
+        titulo(2, "Histórico digitado à mão")
+      ]);
+      lista.manuais.forEach(function (manual) {
+        manuais.appendChild(
+          criar("div", { classe: "pessoa" }, [
+            criar("div", { classe: "pessoa-topo" }, [
+              criar("strong", { texto: "Virada " + manual.virada }),
               criar("span", {
+                classe: "selo recebida",
                 texto:
-                  registro.participantes.length +
-                  " pessoas · " +
-                  rotuloRegra(registro.regra)
-              }),
-              criar("span", { texto: data, classe: "dica" })
+                  Object.keys(manual.pares).length +
+                  " pares"
+              })
             ]),
-            chevron()
-          ]
+            criar("div", { classe: "acoes" }, [
+              botao(
+                "Editar",
+                function () {
+                  viradaManualEditando = manual.virada;
+                  irPara("#/sorteador/edicoes");
+                },
+                "secundario"
+              ),
+              botao(
+                "Excluir",
+                function () {
+                  if (
+                    !window.confirm(
+                      "Excluir a edição passada " + manual.virada + "?"
+                    )
+                  ) {
+                    return;
+                  }
+                  Estado.removerHistoricoManual(estado, manual.virada);
+                  salvar();
+                  avisoGlobal = "Edição passada excluída.";
+                  irPara("#/sorteador/edicoes");
+                },
+                "perigo"
+              )
+            ])
+          ])
+        );
+      });
+      fragmento.appendChild(manuais);
+    }
+
+    var editando = viradaManualEditando
+      ? amigo.historicoManual[viradaManualEditando]
+      : null;
+    var campoVirada = criar("input", {
+      tipo: "text",
+      id: "virada-manual",
+      valor: viradaManualEditando,
+      placeholder: "2025-2026",
+      atributos: { autocomplete: "off" }
+    });
+    var campoPares = criar("textarea", {
+      classe: "chave",
+      id: "pares-manuais",
+      valor: editando ? Estado.formatarParesHistoricos(editando.pares) : "",
+      placeholder: "PESSOA1 tirou PESSOA2\nPESSOA2 tirou PESSOA3",
+      atributos: { rows: "8", spellcheck: "false" }
+    });
+    var formulario = criar("section", { classe: "cartao" }, [
+      titulo(2, editando ? "Editar edição passada" : "Adicionar edição passada"),
+      campo(
+        "virada-manual",
+        "VIRADA",
+        campoVirada,
+        "Use o formato 2025-2026. A edição passada precisa ser antes da atual."
+      ),
+      campo(
+        "pares-manuais",
+        "PARES",
+        campoPares,
+        "Um par por linha. Aceita PESSOA1 tirou PESSOA2, PESSOA1 -> PESSOA2, PESSOA1: PESSOA2, PESSOA1,PESSOA2 ou PESSOA1 PESSOA2."
+      )
+    ]);
+    formulario.appendChild(
+      botao(
+        editando ? "Salvar alterações" : "Adicionar edição passada",
+        function () {
+          try {
+            if (viradaManualEditando) {
+              Estado.atualizarHistoricoManual(
+                estado,
+                viradaManualEditando,
+                campoVirada.value,
+                campoPares.value
+              );
+              avisoGlobal = "Edição passada atualizada.";
+            } else {
+              Estado.adicionarHistoricoManual(
+                estado,
+                campoVirada.value,
+                campoPares.value
+              );
+              avisoGlobal = "Edição passada adicionada.";
+            }
+            salvar();
+            viradaManualEditando = "";
+            irPara("#/sorteador/edicoes");
+          } catch (erro) {
+            mostrarErro(statusManual, erro);
+          }
+        },
+        "primario"
+      )
+    );
+    if (editando) {
+      formulario.appendChild(
+        botao(
+          "Cancelar edição",
+          function () {
+            viradaManualEditando = "";
+            irPara("#/sorteador/edicoes");
+          },
+          "secundario"
         )
       );
-    });
-    fragmento.appendChild(lista);
+    }
+    formulario.appendChild(statusManual);
+    fragmento.appendChild(formulario);
     return fragmento;
   }
 
-  async function telaAno(anoParam) {
-    var ano = Number(anoParam);
-    var registro = Estado.obterAno(estado, ano);
+  async function telaEdicao(virada) {
+    var edicao = Estado.obterEdicao(estado, virada);
     var fragmento = document.createDocumentFragment();
-    if (!registro) {
+    if (!edicao) {
       fragmento.appendChild(
         criar("section", { classe: "cartao" }, [
-          titulo(1, "Ano não encontrado", "titulo-principal"),
-          paragrafo("Esse ano não está cadastrado neste navegador.", "vazio"),
+          titulo(1, "Edição não encontrada", "titulo-principal"),
+          paragrafo("Essa virada não está cadastrada neste navegador.", "vazio"),
           criar("p", {}, [
             criar("a", {
-              texto: "Voltar para Anos",
-              atributos: { href: "#/sorteador/anos" }
+              texto: "Voltar para Edições",
+              atributos: { href: "#/sorteador/edicoes" }
             })
           ])
         ])
@@ -958,50 +1234,230 @@
       return fragmento;
     }
 
-    fragmento.appendChild(titulo(1, "Ano " + ano, "titulo-principal"));
-
-    if (registro.sorteadoEm) {
-      fragmento.appendChild(await telaAnoDesenhado(ano, registro));
+    fragmento.appendChild(
+      titulo(1, "Virada " + edicao.virada, "titulo-principal")
+    );
+    if (edicao.sorteadoEm) {
+      fragmento.appendChild(await telaEdicaoSorteada(edicao));
     } else {
-      fragmento.appendChild(await telaAnoAntesDoSorteio(ano, registro));
+      fragmento.appendChild(await telaEdicaoAberta(edicao));
     }
     return fragmento;
   }
 
-  async function telaAnoDesenhado(ano, registro) {
+  async function telaEdicaoAberta(edicao) {
     var fragmento = document.createDocumentFragment();
-    var statusRevelar = status();
-    var statusApagar = status();
-    var caixaRevelada = criar("div", { classe: "resultado-revelado", hidden: true });
-
-    fragmento.appendChild(
-      criar("section", { classe: "cartao" }, [
-        paragrafo(
-          "Este ano já foi sorteado. As mensagens estão prontas e não podem ser refeitas.",
-          "destaque"
-        ),
-        paragrafo(
-          "Regra: " +
-            rotuloRegra(registro.regra) +
-            " · " +
-            formatarData(registro.sorteadoEm),
-          "dica"
-        ),
-        criar("p", {
-          texto:
-            "O endereço usado nos links é " +
-            urlParaLinks() +
-            ". Para trocar, ajuste em Anos.",
-          classe: "dica"
-        })
-      ])
-    );
-
-    var statusChaves = await Estado.statusChavesDoAno(registro);
+    var statusSortear = status();
+    var statusChaves = await Estado.statusChavesDaEdicao(edicao);
     var mapaStatus = {};
     statusChaves.forEach(function (item) {
       mapaStatus[item.nome] = item;
     });
+    var conferencia = Estado.podeSortear(edicao);
+
+    fragmento.appendChild(
+      criar("section", { classe: "cartao regras-tabuleiro" }, [
+        titulo(2, "Regras do tabuleiro"),
+        paragrafo(TEXTO_REGRAS_TABULEIRO)
+      ])
+    );
+
+    var secaoParticipantes = criar("section", { classe: "cartao" }, [
+      titulo(2, "Participantes e chaves")
+    ]);
+    if (edicao.participantes.length === 0) {
+      secaoParticipantes.appendChild(
+        paragrafo(
+          "Nenhuma pessoa ainda. Cadastre as pessoas e cole as chaves em Pessoas.",
+          "vazio"
+        )
+      );
+    } else {
+      edicao.participantes.forEach(function (nome) {
+        var info = mapaStatus[nome] || { recebida: false, impressao: "" };
+        secaoParticipantes.appendChild(
+          criar("div", { classe: "pessoa" }, [
+            criar("div", { classe: "pessoa-topo" }, [
+              criar("strong", { texto: nome }),
+              criar("span", {
+                classe: "selo" + (info.recebida ? " recebida" : ""),
+                texto: info.recebida ? "chave recebida" : "falta a chave"
+              })
+            ]),
+            paragrafo(
+              info.impressao
+                ? "Impressão digital: " + info.impressao
+                : "Sem chave pública.",
+              "impressao"
+            )
+          ])
+        );
+      });
+    }
+    secaoParticipantes.appendChild(
+      criar("p", {}, [
+        criar("a", {
+          texto: "Editar pessoas e chaves",
+          atributos: { href: "#/sorteador/pessoas" }
+        })
+      ])
+    );
+    if (!conferencia.ok) {
+      secaoParticipantes.appendChild(
+        paragrafo(conferencia.motivo, "aviso-perigo")
+      );
+    }
+    fragmento.appendChild(secaoParticipantes);
+
+    var seletorRegra = criar("select", { classe: "seletor", id: "regra-edicao" });
+    [
+      ["ultima", "Só a última edição cadastrada"],
+      ["todas", "Todas as edições cadastradas"]
+    ].forEach(function (opcao) {
+      var item = criar("option", {
+        texto: opcao[1],
+        valor: opcao[0]
+      });
+      if (edicao.regra === opcao[0]) {
+        item.selected = true;
+      }
+      seletorRegra.appendChild(item);
+    });
+
+    var contagemEl = criar("p", {
+      classe: "contagem",
+      texto: "Calculando...",
+      aria: { live: "polite" }
+    });
+    var botaoSortear = botao("Sortear", sortear, "primario");
+    botaoSortear.disabled = !conferencia.ok;
+
+    var sequenciaContagem = 0;
+    async function atualizarContagem() {
+      var minha = sequenciaContagem + 1;
+      sequenciaContagem = minha;
+      var contagem = await Estado.contagemDaEdicao(estado, edicao);
+      if (minha !== sequenciaContagem) {
+        return;
+      }
+      contagemEl.textContent = descreverContagem(
+        contagem,
+        edicao.participantes
+      );
+      botaoSortear.disabled =
+        !conferencia.ok ||
+        (contagem.exato && contagem.total === 0);
+    }
+
+    seletorRegra.addEventListener("change", function () {
+      try {
+        Estado.atualizarRegraDaEdicao(edicao, seletorRegra.value);
+        salvar();
+        atualizarContagem();
+      } catch (erro) {
+        mostrarErro(statusSortear, erro);
+      }
+    });
+
+    async function sortear() {
+      var novaConferencia = Estado.podeSortear(edicao);
+      if (!novaConferencia.ok) {
+        definirStatus(statusSortear, novaConferencia.motivo, true);
+        return;
+      }
+      var contagem = await Estado.contagemDaEdicao(estado, edicao);
+      if (contagem.exato && contagem.total === 0) {
+        definirStatus(
+          statusSortear,
+          "Não existe sorteio válido com essas regras.",
+          true
+        );
+        return;
+      }
+      if (
+        !window.confirm(
+          "Sortear a virada " +
+            edicao.virada +
+            " agora? Depois de sortear, as mensagens ficam travadas."
+        )
+      ) {
+        return;
+      }
+      botaoSortear.disabled = true;
+      definirStatus(statusSortear, "Sorteando...", false);
+      try {
+        var mapas = await Estado.mapasHistoricos(estado, edicao.virada);
+        var semente = Criptografia.sementeAleatoria();
+        var resultado = await Sorteio.sortear({
+          semente: semente,
+          participantes: edicao.participantes,
+          chaves: edicao.chaves,
+          regra: edicao.regra,
+          mapasAnteriores: mapas
+        });
+        Estado.registrarSorteioDaEdicao(edicao, {
+          semente: semente,
+          cargas: resultado.cargas,
+          historicoUsado: Estado.historicoUsadoParaRegra(edicao.regra, mapas)
+        });
+        salvar();
+        renderizar(true);
+      } catch (erro) {
+        mostrarErro(statusSortear, erro);
+        botaoSortear.disabled = false;
+      }
+    }
+
+    var cartaoRegra = criar("section", { classe: "cartao" }, [
+      titulo(2, "Regra e chances"),
+      campo(
+        "regra-edicao",
+        "REGRA PARA NÃO REPETIR PARES",
+        seletorRegra
+      ),
+      contagemEl,
+      botaoSortear,
+      statusSortear
+    ]);
+    fragmento.appendChild(cartaoRegra);
+    await atualizarContagem();
+    return fragmento;
+  }
+
+  async function telaEdicaoSorteada(edicao) {
+    var fragmento = document.createDocumentFragment();
+    var statusRevelar = status();
+    var caixaRevelada = criar("div", {
+      classe: "resultado-revelado",
+      hidden: true
+    });
+    var statusChaves = await Estado.statusChavesDaEdicao(edicao);
+    var mapaStatus = {};
+    statusChaves.forEach(function (item) {
+      mapaStatus[item.nome] = item;
+    });
+
+    fragmento.appendChild(
+      criar("section", { classe: "cartao regras-tabuleiro" }, [
+        titulo(2, "Regras do tabuleiro"),
+        paragrafo(TEXTO_REGRAS_TABULEIRO)
+      ])
+    );
+    fragmento.appendChild(
+      criar("section", { classe: "cartao" }, [
+        paragrafo(
+          "Esta edição já foi sorteada. As mensagens estão prontas e não podem ser refeitas.",
+          "destaque"
+        ),
+        paragrafo(
+          "Regra: " +
+            rotuloRegra(edicao.regra) +
+            " · " +
+            formatarData(edicao.sorteadoEm),
+          "dica"
+        )
+      ])
+    );
 
     var lista = criar("section", { classe: "cartao" }, [
       titulo(2, "Mensagens prontas"),
@@ -1010,342 +1466,107 @@
         "dica"
       )
     ]);
-
-    registro.participantes.forEach(function (nome) {
-      var info = mapaStatus[nome] || {
-        recebida: false,
-        impressao: ""
-      };
-      var statusCopia = status("copia");
-      var carga = registro.payloads[nome] || "";
-      var linha = criar("div", { classe: "pessoa" }, [
-        criar("div", { classe: "pessoa-topo" }, [
-          criar("strong", { texto: nome }),
-          criar("span", {
-            classe: "selo recebida",
-            texto: info.impressao
-              ? "impressão " + info.impressao
-              : "sem impressão"
-          })
-        ]),
-        criar("div", { classe: "acoes" }, [
-          botao(
-            "Copiar mensagem",
-            function () {
-              copiar(
-                Sorteio.montarMensagem({
-                  ano: ano,
-                  paragrafo: Sorteio.PARAGRAFO_PADRAO,
-                  urlDoApp: urlParaLinks(),
-                  carga: carga
-                }),
-                statusCopia
-              );
-            },
-            "secundario"
-          ),
-          botao(
-            "Copiar link",
-            function () {
-              copiar(Sorteio.montarLink(urlParaLinks(), carga), statusCopia);
-            },
-            "secundario"
-          )
-        ]),
-        statusCopia,
-        criar("details", { classe: "detalhes" }, [
-          criar("summary", { texto: "Código da mensagem" }),
-          criar("textarea", {
-            classe: "chave",
-            valor: carga,
-            atributos: { readonly: "readonly", spellcheck: "false", rows: "4" }
-          })
-        ])
-      ]);
-      lista.appendChild(linha);
-    });
-    fragmento.appendChild(lista);
-
-    var zonaPerigo = criar("section", { classe: "cartao zona-perigo" }, [
-      titulo(2, "Zona de perigo"),
-      paragrafo(
-        "Estas ações estragam a surpresa ou apagam dados. Só use depois da troca.",
-        "aviso-perigo"
-      )
-    ]);
-
-    var campoConfirmarRevelar = criar("input", {
-      tipo: "text",
-      id: "confirmar-revelar",
-      placeholder: "digite o ano para confirmar",
-      atributos: { autocomplete: "off", inputmode: "numeric" }
-    });
-    var botaoRevelar = botao(
-      "Revelar resultado",
-      async function () {
-        if (campoConfirmarRevelar.value.trim() !== String(ano)) {
-          definirStatus(statusRevelar, "Digite o ano para confirmar.", true);
-          return;
-        }
-        try {
-          var mapa = await Estado.derivarMapaDoAno(estado, ano);
-          caixaRevelada.textContent = "";
-          registro.participantes.forEach(function (nome) {
-            caixaRevelada.appendChild(
-              paragrafo(nome + " → " + mapa[nome], "linha-revelada")
-            );
-          });
-          caixaRevelada.hidden = false;
-          definirStatus(
-            statusRevelar,
-            "Resultado revelado. Ele não foi guardado.",
-            false
-          );
-        } catch (erro) {
-          mostrarErro(statusRevelar, erro);
-        }
-      },
-      "perigo"
-    );
-    zonaPerigo.appendChild(
-      criar("div", { classe: "bloco-perigo" }, [
-        paragrafo(
-          "Revelar mostra quem tirou quem e estraga a brincadeira.",
-          "aviso-perigo"
-        ),
-        campo(
-          "confirmar-revelar",
-          "DIGITE O ANO PARA REVELAR",
-          campoConfirmarRevelar
-        ),
-        botaoRevelar,
-        statusRevelar,
-        caixaRevelada
-      ])
-    );
-
-    var campoConfirmarApagar = criar("input", {
-      tipo: "text",
-      id: "confirmar-apagar",
-      placeholder: "digite o ano para confirmar",
-      atributos: { autocomplete: "off", inputmode: "numeric" }
-    });
-    zonaPerigo.appendChild(
-      criar("div", { classe: "bloco-perigo" }, [
-        paragrafo(
-          "Apagar o ano remove as mensagens e a semente dele. Não dá para desfazer.",
-          "aviso-perigo"
-        ),
-        campo(
-          "confirmar-apagar",
-          "DIGITE O ANO PARA APAGAR",
-          campoConfirmarApagar
-        ),
-        botao(
-          "Apagar ano",
-          function () {
-            if (campoConfirmarApagar.value.trim() !== String(ano)) {
-              definirStatus(statusApagar, "Digite o ano para confirmar.", true);
-              return;
-            }
-            delete estado.amigoOculto.anos[String(ano)];
-            salvar();
-            irPara("#/sorteador/anos");
-          },
-          "perigo"
-        ),
-        statusApagar
-      ])
-    );
-    fragmento.appendChild(zonaPerigo);
-    return fragmento;
-  }
-
-  async function telaAnoAntesDoSorteio(ano, registro) {
-    var fragmento = document.createDocumentFragment();
-    var statusParticipantes = status();
-    var statusSortear = status();
-
-    var areaParticipantes = criar("textarea", {
-      classe: "chave",
-      id: "participantes-ano",
-      valor: registro.participantes.join("\n"),
-      atributos: { rows: "7", spellcheck: "false" }
-    });
-    fragmento.appendChild(
-      criar("section", { classe: "cartao" }, [
-        titulo(2, "Participantes deste ano"),
-        paragrafo(
-          "Esta é a lista copiada do grupo quando o ano foi criado. Você pode ajustar antes do sorteio.",
-          "dica"
-        ),
-        campo(
-          "participantes-ano",
-          "PARTICIPANTES (UM NOME POR LINHA)",
-          areaParticipantes
-        ),
-        botao(
-          "Salvar participantes",
-          function () {
-            try {
-              Estado.atualizarParticipantesDoAno(
-                registro,
-                areaParticipantes.value.split("\n")
-              );
-              if (salvar()) {
-                irPara("#/sorteador/ano/" + ano);
-              }
-            } catch (erro) {
-              mostrarErro(statusParticipantes, erro);
-            }
-          },
-          "secundario"
-        ),
-        statusParticipantes
-      ])
-    );
-
-    var statusChaves = await Estado.statusChavesDoAno(registro);
-    var mapaStatus = {};
-    statusChaves.forEach(function (item) {
-      mapaStatus[item.nome] = item;
-    });
-    var secaoChaves = criar("section", { classe: "cartao" }, [
-      titulo(2, "Chaves públicas"),
-      paragrafo(
-        "Cole a chave que a pessoa mandou no WhatsApp. Confirme a impressão digital com ela se quiser mais certeza.",
-        "dica"
-      )
-    ]);
-    registro.participantes.forEach(function (nome) {
+    edicao.participantes.forEach(function (nome) {
       var info = mapaStatus[nome] || { recebida: false, impressao: "" };
-      var statusLinha = status();
-      var campoChave = criar("input", {
-        tipo: "text",
-        classe: "chave",
-        id: "chave-ano-" + nome.replace(/\s+/g, "-").toLowerCase(),
-        valor: registro.chaves[nome] || "",
-        placeholder: "cole aqui a chave pública",
-        atributos: { autocomplete: "off", spellcheck: "false" }
-      });
-      var selo = criar("span", {
-        classe: "selo" + (info.recebida ? " recebida" : ""),
-        texto: info.recebida ? "chave recebida" : "falta a chave"
-      });
-      campoChave.addEventListener("change", function () {
-        try {
-          Estado.atualizarChaveDoAno(registro, nome, campoChave.value);
-          if (salvar()) {
-            irPara("#/sorteador/ano/" + ano);
-          }
-        } catch (erro) {
-          mostrarErro(statusLinha, erro);
-        }
-      });
-      secaoChaves.appendChild(
+      var statusCopia = status("copia");
+      var carga = edicao.payloads[nome] || "";
+      lista.appendChild(
         criar("div", { classe: "pessoa" }, [
           criar("div", { classe: "pessoa-topo" }, [
             criar("strong", { texto: nome }),
-            selo
+            criar("span", {
+              classe: "selo recebida",
+              texto: info.impressao
+                ? "impressão " + info.impressao
+                : "sem impressão"
+            })
           ]),
-          campo(
-            "chave-" + nome.replace(/\s+/g, "-").toLowerCase(),
-            "CHAVE PÚBLICA",
-            campoChave
-          ),
-          paragrafo(
-            info.impressao
-              ? "Impressão digital: " + info.impressao
-              : "Sem chave pública.",
-            "impressao"
-          ),
-          statusLinha
+          criar("div", { classe: "acoes" }, [
+            botao(
+              "Copiar mensagem",
+              function () {
+                copiar(
+                  Sorteio.montarMensagem({
+                    virada: edicao.virada,
+                    paragrafo: Sorteio.PARAGRAFO_PADRAO,
+                    urlDoApp: urlParaLinks(),
+                    carga: carga
+                  }),
+                  statusCopia
+                );
+              },
+              "secundario"
+            ),
+            botao(
+              "Copiar link",
+              function () {
+                copiar(Sorteio.montarLink(urlParaLinks(), carga), statusCopia);
+              },
+              "secundario"
+            )
+          ]),
+          statusCopia,
+          criar("details", { classe: "detalhes" }, [
+            criar("summary", { texto: "Código da mensagem" }),
+            criar("textarea", {
+              classe: "chave",
+              valor: carga,
+              atributos: { readonly: "readonly", spellcheck: "false", rows: "4" }
+            })
+          ])
         ])
       );
     });
-    fragmento.appendChild(secaoChaves);
+    fragmento.appendChild(lista);
 
-    var seletorRegra = criar("select", { classe: "seletor", id: "regra-ano" });
-    [
-      ["ano-anterior", "Não repetir o par do ano imediatamente anterior"],
-      ["todos", "Não repetir par de nenhum ano cadastrado"],
-      ["nenhum", "Só não tirar a si mesmo"]
-    ].forEach(function (opcao) {
-      var item = criar("option", {
-        texto: opcao[1],
-        valor: opcao[0]
-      });
-      if (registro.regra === opcao[0]) {
-        item.selected = true;
-      }
-      seletorRegra.appendChild(item);
+    var campoConfirmar = criar("input", {
+      tipo: "text",
+      id: "confirmar-revelar",
+      placeholder: "digite a virada para confirmar",
+      atributos: { autocomplete: "off" }
     });
-    seletorRegra.addEventListener("change", function () {
-      registro.regra = seletorRegra.value;
-      salvar();
-    });
-
-    var validacao = Estado.podeSortear(registro);
-    var avisoSorteio = criar("p", {
-      classe: "dica" + (validacao.ok ? "" : " erro"),
-      texto: validacao.ok
-        ? "Tudo pronto: todas as pessoas têm chave pública válida."
-        : validacao.motivo
-    });
-    var botaoSortear = botao(
-      "Sortear",
-      async function () {
-        var conferencia = Estado.podeSortear(registro);
-        if (!conferencia.ok) {
-          definirStatus(statusSortear, conferencia.motivo, true);
-          return;
-        }
-        if (
-          !window.confirm(
-            "Sortear agora? Depois de sortear, as mensagens ficam travadas."
-          )
-        ) {
-          return;
-        }
-        botaoSortear.disabled = true;
-        definirStatus(statusSortear, "Sorteando...", false);
-        try {
-          var semente = Criptografia.sementeAleatoria();
-          var anteriores = await Estado.mapasAnteriores(estado, ano);
-          var resultado = await Sorteio.sortear({
-            semente: semente,
-            participantes: registro.participantes,
-            chaves: registro.chaves,
-            regra: registro.regra,
-            mapasAnteriores: anteriores
-          });
-          Estado.registrarSorteioDoAno(registro, {
-            semente: semente,
-            cargas: resultado.cargas
-          });
-          salvar();
-          irPara("#/sorteador/ano/" + ano);
-        } catch (erro) {
-          mostrarErro(statusSortear, erro);
-          botaoSortear.disabled = false;
-        }
-      },
-      "primario"
-    );
-
-    fragmento.appendChild(
-      criar("section", { classe: "cartao" }, [
-        titulo(2, "Regra"),
-        campo("regra-ano", "REGRA PARA NÃO REPETIR PARES", seletorRegra),
-        avisoSorteio,
-        botaoSortear,
-        statusSortear,
-        paragrafo(
-          "O site não mostra o resultado. Ele só cria as mensagens trancadas.",
-          "dica"
-        )
-      ])
-    );
+    var zona = criar("section", { classe: "cartao zona-perigo" }, [
+      titulo(2, "Conferência"),
+      paragrafo(
+        "Revelar mostra quem tirou quem e estraga a brincadeira. Use só depois da troca.",
+        "aviso-perigo"
+      ),
+      campo(
+        "confirmar-revelar",
+        "DIGITE A VIRADA PARA REVELAR",
+        campoConfirmar
+      ),
+      botao(
+        "Revelar resultado",
+        async function () {
+          if (campoConfirmar.value.trim() !== edicao.virada) {
+            definirStatus(statusRevelar, "Digite a virada para confirmar.", true);
+            return;
+          }
+          try {
+            var mapa = await Estado.derivarMapaDaEdicao(estado, edicao);
+            caixaRevelada.textContent = "";
+            edicao.participantes.forEach(function (nome) {
+              caixaRevelada.appendChild(
+                paragrafo(nome + " → " + mapa[nome], "linha-revelada")
+              );
+            });
+            caixaRevelada.hidden = false;
+            definirStatus(
+              statusRevelar,
+              "Resultado revelado. Ele não foi guardado.",
+              false
+            );
+          } catch (erro) {
+            mostrarErro(statusRevelar, erro);
+          }
+        },
+        "perigo"
+      ),
+      statusRevelar,
+      caixaRevelada
+    ]);
+    fragmento.appendChild(zona);
     return fragmento;
   }
 
@@ -1365,15 +1586,12 @@
     fragmento.appendChild(
       criar("section", { classe: "cartao" }, [
         titulo(2, "Guardar uma cópia"),
-        paragrafo(
-          "O backup contém o grupo inteiro, as chaves públicas, as mensagens e as sementes. Quem tiver o arquivo pode refazer o sorteio e ver os pares. Guarde com cuidado.",
-          "aviso-perigo"
-        ),
+        paragrafo(Estado.AVISO_BACKUP, "aviso-perigo"),
         botao(
           "Exportar backup",
           function () {
             baixarArquivo(
-              "relevador-amigo-oculto-backup.json",
+              "revelador-amigo-oculto-backup.json",
               Estado.exportarBackup(estado)
             );
             definirStatus(
@@ -1395,22 +1613,77 @@
     var campoArquivo = criar("input", {
       tipo: "file",
       id: "arquivo-backup",
-      atributos: { accept: ".json,application/json" }
+      classe: "arquivo-oculto",
+      atributos: { accept: "application/json,.json" }
     });
-    campoArquivo.addEventListener("change", function () {
-      var arquivo = campoArquivo.files && campoArquivo.files[0];
-      if (!arquivo) {
+    var rotuloArquivo = criar(
+      "label",
+      {
+        classe: "botao secundario botao-arquivo",
+        atributos: { for: "arquivo-backup" }
+      },
+      [iconeArquivo(), criar("span", { texto: "Escolher arquivo" })]
+    );
+    var seletor = criar("div", { classe: "arquivo-seletor" }, [
+      campoArquivo,
+      rotuloArquivo
+    ]);
+    var arquivoSelecionado = null;
+    var chip = criar("div", { classe: "arquivo-chip", hidden: true }, [
+      criar("span", { classe: "arquivo-nome", texto: "" }),
+      criar("button", {
+        tipo: "button",
+        classe: "link-trocar",
+        texto: "Trocar",
+        eventos: {
+          click: function () {
+            campoArquivo.click();
+          }
+        }
+      })
+    ]);
+    var botaoRestaurar = botao("Restaurar este backup", restaurar, "primario");
+    botaoRestaurar.disabled = true;
+    botaoRestaurar.setAttribute("aria-disabled", "true");
+
+    function mostrarArquivo(arquivo) {
+      arquivoSelecionado = arquivo || null;
+      var nome = chip.querySelector(".arquivo-nome");
+      if (!arquivoSelecionado) {
+        chip.hidden = true;
+        nome.textContent = "";
+        botaoRestaurar.disabled = true;
+        botaoRestaurar.setAttribute("aria-disabled", "true");
         return;
       }
+      nome.textContent =
+        arquivoSelecionado.name +
+        " · " +
+        formatarTamanho(arquivoSelecionado.size);
+      chip.hidden = false;
+      botaoRestaurar.disabled = false;
+      botaoRestaurar.setAttribute("aria-disabled", "false");
+    }
+
+    campoArquivo.addEventListener("change", function () {
+      mostrarArquivo(campoArquivo.files && campoArquivo.files[0]);
+    });
+
+    function restaurar() {
+      if (!arquivoSelecionado) {
+        return;
+      }
+      definirStatus(statusImportar, "Lendo o arquivo...", false);
       var leitor = new FileReader();
       leitor.onload = function () {
         try {
           var importado = Estado.importarBackup(String(leitor.result || ""));
           if (
             !window.confirm(
-              "Substituir os dados atuais pelo backup? As pessoas e os anos de agora serão trocados."
+              "Substituir os dados atuais pelo backup? As pessoas e as edições de agora serão trocadas."
             )
           ) {
+            definirStatus(statusImportar, "", false);
             return;
           }
           estado = importado;
@@ -1424,8 +1697,8 @@
       leitor.onerror = function () {
         definirStatus(statusImportar, "Não deu para ler o arquivo.", true);
       };
-      leitor.readAsText(arquivo);
-    });
+      leitor.readAsText(arquivoSelecionado);
+    }
 
     fragmento.appendChild(
       criar("section", { classe: "cartao" }, [
@@ -1435,183 +1708,40 @@
           "dica"
         ),
         criar("div", { classe: "campo" }, [
-          criar("label", { texto: "ARQUIVO DE BACKUP", atributos: { for: "arquivo-backup" } }),
-          campoArquivo
-        ]),
-        statusImportar
+          criar("p", { classe: "rotulo", texto: "ARQUIVO DE BACKUP" }),
+          seletor,
+          chip,
+          botaoRestaurar,
+          statusImportar
+        ])
       ])
     );
     return fragmento;
   }
 
-  function telaMetodo() {
-    var pagina = criar("section", { classe: "pagina-metodo" });
-    pagina.appendChild(titulo(1, "Como funciona"));
-    pagina.appendChild(
-      paragrafo(
-        "Este é um amigo oculto em que ninguém vê o resultado antes da hora — nem quem organiza. Tudo acontece no seu navegador: o site não envia nada para nenhum servidor."
-      )
-    );
-
-    var indice = criar("nav", { classe: "metodo-indice", aria: { label: "Índice do método" } });
-    [
-      ["metodo-1", "1. Duas chaves por pessoa"],
-      ["metodo-2", "2. A mensagem é trancada no cadeado"],
-      ["metodo-3", "3. O que chega no WhatsApp"],
-      ["metodo-4", "4. E o sorteio?"],
-      ["metodo-5", "5. Dá para conferir depois"],
-      ["metodo-6", "6. O que fica guardado"],
-      ["metodo-7", "7. Dúvidas comuns"]
-    ].forEach(function (item) {
-      indice.appendChild(
-        criar("button", {
-          texto: item[1],
-          classe: "indice-item",
-          tipo: "button",
-          eventos: {
-            click: function () {
-              var alvo = document.getElementById(item[0]);
-              if (alvo) {
-                alvo.scrollIntoView();
-              }
-            }
-          }
-        })
-      );
-    });
-    pagina.appendChild(indice);
-
-    pagina.appendChild(
-      criar("section", { classe: "metodo-secao", id: "metodo-1" }, [
-        titulo(2, "1. Duas chaves por pessoa"),
-        paragrafo(
-          "Quem participa gera, no próprio celular, um par de chaves. A pública é como um cadeado aberto: pode ser mostrada para todo mundo. A privada é a única chave que abre esse cadeado: fica com a pessoa e não é enviada para ninguém."
-        )
-      ])
-    );
-    pagina.appendChild(
-      criar("section", { classe: "metodo-secao", id: "metodo-2" }, [
-        titulo(2, "2. A mensagem é trancada no cadeado"),
-        paragrafo(
-          "O organizador tranca o resultado de cada pessoa com a chave pública dela. Depois de trancada, a mensagem só abre com a chave privada correspondente. Como só a pessoa tem essa chave, só ela abre — nem o organizador."
-        ),
-        criar("div", { classe: "fluxo", aria: { label: "Do cadeado ao resultado" } }, [
-          criar("span", { classe: "fluxo-passo", texto: "chave pública" }),
-          criar("span", { classe: "fluxo-seta", texto: "→" }),
-          criar("span", { classe: "fluxo-passo", texto: "mensagem trancada" }),
-          criar("span", { classe: "fluxo-seta", texto: "→" }),
-          criar("span", { classe: "fluxo-passo", texto: "chave privada" }),
-          criar("span", { classe: "fluxo-seta", texto: "→" }),
-          criar("span", { classe: "fluxo-passo", texto: "resultado" })
-        ])
-      ])
-    );
-    pagina.appendChild(
-      criar("section", { classe: "metodo-secao", id: "metodo-3" }, [
-        titulo(2, "3. O que chega no WhatsApp"),
-        paragrafo(
-          "Chega um link com um pacote de letras e números. Esse pacote já tem tudo o que é preciso para abrir, menos a chave privada. Sem ela, o conteúdo é só letra e número sem sentido."
-        )
-      ])
-    );
-    pagina.appendChild(
-      criar("section", { classe: "metodo-secao", id: "metodo-4" }, [
-        titulo(2, "4. E o sorteio?"),
-        paragrafo(
-          "O site sorteia no navegador de quem organiza e não mostra o resultado. Ele garante que ninguém tira a si mesmo e respeita a regra escolhida para não repetir os anos anteriores."
-        )
-      ])
-    );
-    pagina.appendChild(
-      criar("section", { classe: "metodo-secao", id: "metodo-5" }, [
-        titulo(2, "5. Dá para conferir depois"),
-        paragrafo(
-          "O código é aberto: qualquer pessoa pode ler. O backup guarda a semente do sorteio, e com ela o sorteio inteiro pode ser refeito e comparado com as mensagens que foram enviadas. É assim que o grupo audita."
-        )
-      ])
-    );
-    pagina.appendChild(
-      criar("section", { classe: "metodo-secao", id: "metodo-6" }, [
-        titulo(2, "6. O que fica guardado"),
-        paragrafo(
-          "Só no seu aparelho: as pessoas, as chaves públicas, os anos e os pacotes. Nada vai para a internet. Por isso existe o backup: para trocar de celular ou guardar os anos, exporte o arquivo."
-        )
-      ])
-    );
-
-    var duvidas = criar("section", { classe: "metodo-secao", id: "metodo-7" }, [
-      titulo(2, "7. Dúvidas comuns")
-    ]);
-    [
-      [
-        "Perdi minha chave privada.",
-        "Gere outra e avise o organizador antes do sorteio. Depois do sorteio, a mensagem antiga não abre mais."
-      ],
-      [
-        "Preciso usar sempre o mesmo celular?",
-        "Para abrir o resultado, você precisa da sua chave privada, não do aparelho. Se ela estiver salva, qualquer celular serve."
-      ],
-      [
-        "O organizador consegue ver?",
-        "O site não mostra o resultado. O backup dele guarda a semente, então ele poderia refazer o sorteio se quisesse de propósito. O combinado do grupo é que ele não faz isso — e depois da troca todo mundo pode conferir pelo backup."
-      ],
-      [
-        "Funciona sem internet?",
-        "Sim, depois da primeira visita. Dá para instalar na tela inicial."
-      ],
-      [
-        "Meu resultado não abre.",
-        "Confira se colou o link inteiro e se a chave é a que você salvou."
-      ]
-    ].forEach(function (duvida, indiceDuvida) {
-      var painelId = "duvida-" + indiceDuvida;
-      var painel = criar("div", {
-        classe: "acordeao-painel",
-        id: painelId,
-        hidden: true
-      }, [paragrafo(duvida[1])]);
-      var botaoDuvida = criar("button", {
-        texto: duvida[0],
-        tipo: "button",
-        classe: "acordeao-botao",
-        aria: { expanded: "false", controls: painelId },
-        eventos: {
-          click: function () {
-            var aberto = botaoDuvida.getAttribute("aria-expanded") === "true";
-            botaoDuvida.setAttribute("aria-expanded", aberto ? "false" : "true");
-            painel.hidden = aberto;
-          }
-        }
-      });
-      duvidas.appendChild(
-        criar("div", { classe: "acordeao" }, [botaoDuvida, painel])
-      );
-    });
-    pagina.appendChild(duvidas);
-    return pagina;
-  }
-
-  async function renderizar() {
+  async function renderizar(rolarParaTopo) {
     var rota = lerRota();
     configurarCabecalho(rota);
+    var posicaoAnterior =
+      typeof window !== "undefined" && window.scrollY ? window.scrollY : 0;
     conteudoApp.textContent = "";
-    if (typeof window !== "undefined" && window.scrollTo) {
-      window.scrollTo(0, 0);
-    }
     try {
       var conteudo;
       if (rota.tipo === "sorteado") {
         conteudo = telaSorteado(rota.carga || "");
       } else if (rota.tipo === "sorteador") {
         conteudo = await telaSorteador(rota.aba);
-      } else if (rota.tipo === "ano") {
-        conteudo = await telaAno(rota.ano);
-      } else if (rota.tipo === "metodo") {
-        conteudo = telaMetodo();
+      } else if (rota.tipo === "edicao") {
+        conteudo = await telaEdicao(rota.virada);
       } else {
         conteudo = telaInicio();
       }
       conteudoApp.appendChild(conteudo);
+      if (rolarParaTopo) {
+        window.scrollTo(0, 0);
+      } else {
+        window.scrollTo(0, posicaoAnterior);
+      }
     } catch (erro) {
       conteudoApp.appendChild(
         criar("section", { classe: "cartao" }, [
@@ -1623,6 +1753,99 @@
         ])
       );
     }
+  }
+
+  function configurarMetodo() {
+    var fundo = document.getElementById("metodo-fundo");
+    var metodo = document.getElementById("metodo");
+    var abrir = document.getElementById("abrir-metodo");
+    var fechar = document.getElementById("fechar-metodo");
+    if (!fundo || !metodo || !abrir || !fechar) {
+      return;
+    }
+    var quemAbriu = null;
+
+    function focaveis() {
+      return Array.prototype.slice.call(
+        metodo.querySelectorAll(
+          "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])"
+        )
+      );
+    }
+
+    function abrirMetodo() {
+      if (!fundo.hidden) {
+        return;
+      }
+      quemAbriu = document.activeElement;
+      fundo.hidden = false;
+      document.body.style.overflow = "hidden";
+      fechar.focus();
+    }
+
+    function fecharMetodo() {
+      if (fundo.hidden) {
+        return;
+      }
+      fundo.hidden = true;
+      document.body.style.overflow = "";
+      if (quemAbriu && quemAbriu.focus) {
+        quemAbriu.focus();
+      }
+    }
+
+    abrir.addEventListener("click", abrirMetodo);
+    fechar.addEventListener("click", fecharMetodo);
+    fundo.addEventListener("click", function (evento) {
+      if (evento.target === fundo) {
+        fecharMetodo();
+      }
+    });
+    document.addEventListener("keydown", function (evento) {
+      if (fundo.hidden) {
+        return;
+      }
+      if (evento.key === "Escape") {
+        evento.preventDefault();
+        fecharMetodo();
+        return;
+      }
+      if (evento.key !== "Tab") {
+        return;
+      }
+      var lista = focaveis();
+      if (lista.length === 0) {
+        return;
+      }
+      var primeiro = lista[0];
+      var ultimo = lista[lista.length - 1];
+      if (evento.shiftKey && document.activeElement === primeiro) {
+        evento.preventDefault();
+        ultimo.focus();
+      } else if (!evento.shiftKey && document.activeElement === ultimo) {
+        evento.preventDefault();
+        primeiro.focus();
+      }
+    });
+
+    metodo.querySelectorAll("[data-alvo]").forEach(function (item) {
+      item.addEventListener("click", function () {
+        var alvo = document.getElementById(item.getAttribute("data-alvo"));
+        if (alvo) {
+          alvo.scrollIntoView();
+        }
+      });
+    });
+    metodo.querySelectorAll(".acordeao-botao").forEach(function (item) {
+      item.addEventListener("click", function () {
+        var aberto = item.getAttribute("aria-expanded") === "true";
+        item.setAttribute("aria-expanded", aberto ? "false" : "true");
+        var painel = document.getElementById(item.getAttribute("aria-controls"));
+        if (painel) {
+          painel.hidden = aberto;
+        }
+      });
+    });
   }
 
   function configurarAtualizacao() {
@@ -1697,9 +1920,12 @@
   function iniciar() {
     conteudoApp = document.getElementById("app");
     urlDoAppEditado = Estado.urlAtual();
+    configurarMetodo();
     configurarAtualizacao();
-    window.addEventListener("hashchange", renderizar);
-    renderizar();
+    window.addEventListener("hashchange", function () {
+      renderizar(true);
+    });
+    renderizar(true);
   }
 
   if (typeof document !== "undefined") {
