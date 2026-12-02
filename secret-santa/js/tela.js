@@ -1727,8 +1727,22 @@
           virada: edicao.virada,
           mapasAnteriores: mapas
         });
+        // A semente nunca fica em claro no navegador: é trancada com a chave de
+        // proteção do sorteador antes de gravar. Confere que abre antes de seguir.
+        var chaveSorteador = Estado.garantirChaveSorteador();
+        var sementeTrancada = await Criptografia.trancarComChave(
+          semente,
+          chaveSorteador
+        );
+        if (
+          (await Criptografia.abrirComChave(sementeTrancada, chaveSorteador)) !==
+          semente
+        ) {
+          throw new Error("A semente trancada não passou na conferência.");
+        }
         Estado.registrarSorteioDaEdicao(edicao, {
           semente: semente,
+          sementeTrancada: sementeTrancada,
           cargas: resultado.cargas,
           historicoUsado: Estado.historicoUsadoParaRegra("ultima", mapas)
         });
@@ -1858,7 +1872,7 @@
     });
     somenteMaiusculas(campoConfirmar);
     enterEnvia(campoConfirmar);
-    var zona = criar("section", { classe: "cartao zona-perigo" }, [
+    var zonaAberta = criar("section", { classe: "cartao zona-perigo" }, [
       titulo(2, "Conferência"),
       paragrafo(
         "Revelar mostra quem tirou quem e estraga a brincadeira. Use só depois da troca.",
@@ -1899,8 +1913,57 @@
       statusRevelar,
       caixaRevelada
     ]);
+    var zona = edicao.sementeTrancada
+      ? criar("section", { classe: "cartao" }, [
+          titulo(2, "Conferência"),
+          paragrafo(
+            "Esta edição está protegida: o aplicativo não mostra quem tirou quem. Para conferir, baixe o backup na aba Backup e abra fora do aplicativo com ferramentas/auditar-backup.mjs.",
+            "dica"
+          )
+        ])
+      : zonaAberta;
     fragmento.appendChild(zona);
     return fragmento;
+  }
+
+  // Mostra se a chave de proteção do sorteador existe. Nunca mostra a chave.
+  function cartaoChaveSorteador() {
+    var statusChave = status();
+    var linhaEstado = paragrafo("", "dica");
+    var botaoGerar = botao("Gerar chave de proteção", async function () {
+      try {
+        Estado.garantirChaveSorteador();
+        await atualizar();
+        definirStatus(statusChave, "Chave de proteção criada neste navegador.", false);
+      } catch (erro) {
+        mostrarErro(statusChave, erro);
+      }
+    }, "secundario");
+    async function atualizar() {
+      var chave = Estado.carregarChaveSorteador();
+      if (chave) {
+        linhaEstado.textContent =
+          "Chave ativa neste navegador. Impressão: " +
+          (await Criptografia.impressaoChaveSorteador(chave)) +
+          ".";
+        botaoGerar.hidden = true;
+      } else {
+        linhaEstado.textContent =
+          "Ainda não há chave. Ela é criada sozinha no primeiro sorteio, ou você pode criar agora.";
+        botaoGerar.hidden = false;
+      }
+    }
+    atualizar();
+    return criar("section", { classe: "cartao" }, [
+      titulo(2, "Chave de proteção do sorteador"),
+      paragrafo(
+        "Ela tranca o resultado dos sorteios neste navegador, para ninguém ver sem querer. O aplicativo não tem tela para abrir o resultado de uma edição protegida: para conferir, use o backup fora do aplicativo.",
+        "dica"
+      ),
+      linhaEstado,
+      botaoGerar,
+      statusChave
+    ]);
   }
 
   function telaBackup() {
@@ -1918,14 +1981,14 @@
     }
     fragmento.appendChild(
       criar("section", { classe: "cartao" }, [
-        titulo(2, "Guardar uma cópia de todos os grupos"),
+        titulo(2, "Guardar uma cópia de tudo"),
         paragrafo(Estado.AVISO_BACKUP, "aviso-perigo"),
         botao(
-          "Exportar backup",
+          "Baixar secret-santa-backup.json",
           function () {
             baixarArquivo(
-              "revelador-amigo-oculto-backup.json",
-              Estado.exportarBackup(estado)
+              "secret-santa-backup.json",
+              Estado.exportarBackupCompleto(estado, Estado.carregarChaveSorteador())
             );
             definirStatus(
               statusExportar,
@@ -1937,11 +2000,12 @@
         ),
         statusExportar,
         paragrafo(
-          "O backup não inclui a chave privada pessoal guardada neste navegador.",
+          "O backup inclui a chave de proteção do sorteador, mas não a chave privada pessoal guardada neste navegador.",
           "dica"
         )
       ])
     );
+    fragmento.appendChild(cartaoChaveSorteador());
 
     var campoArquivo = criar("input", {
       tipo: "file",
@@ -2010,8 +2074,10 @@
       var leitor = new FileReader();
       leitor.onload = async function () {
         try {
+          var textoLido = String(leitor.result || "");
+          var completo = Estado.lerBackupCompleto(textoLido);
           var lido = Estado.importarBackup(
-            String(leitor.result || ""),
+            completo ? completo.textoEstado : textoLido,
             undefined,
             estado
           );
@@ -2028,6 +2094,11 @@
           ) {
             definirStatus(statusImportar, "", false);
             return;
+          }
+          if (completo && completo.chaveSorteador) {
+            if (!Estado.salvarChaveSorteador(completo.chaveSorteador)) {
+              throw new Error("Não deu para guardar a chave de proteção do backup.");
+            }
           }
           estado = importado;
           salvar();

@@ -30,10 +30,12 @@
 ) {
   var CHAVE_ARMAZENAMENTO = "relevador-amigo-oculto";
   var CHAVE_PARTICIPANTE = "relevador-amigo-oculto-chave";
+  var CHAVE_SORTEADOR = "gerenciador-amigo-oculto-sorteador";
+  var TIPO_BACKUP = "secret-santa-backup";
   var VERSAO = 1;
   var VERSAO_ESTADO = 2;
   var AVISO_BACKUP =
-    "O backup contém todos os grupos: pessoas, chaves públicas, edições, mensagens e sementes. Quem tiver o arquivo consegue refazer o sorteio e ver os pares das edições que já foram sorteadas, inclusive o organizador. Guarde com cuidado.";
+    "O backup contém todos os grupos: pessoas, chaves públicas, edições, mensagens, sementes trancadas e a chave de proteção do sorteador. Quem tiver o arquivo consegue abrir os sorteios fora do aplicativo e ver os pares, inclusive o organizador. Guarde com cuidado.";
 
   function ErroEstado(mensagem) {
     var erro = new Error(mensagem);
@@ -240,11 +242,14 @@
     );
 
     var semente = dados.semente || "";
+    var sementeTrancada = dados.sementeTrancada || "";
     var sorteadoEm = dados.sorteadoEm || "";
     var payloads = dados.payloads || {};
     var historicoUsado = dados.historicoUsado || {};
     exigir(
-      typeof semente === "string" && typeof sorteadoEm === "string",
+      typeof semente === "string" &&
+        typeof sementeTrancada === "string" &&
+        typeof sorteadoEm === "string",
       "A edição " + virada + " tem dados de sorteio inválidos."
     );
     exigir(
@@ -293,7 +298,8 @@
       );
     });
 
-    var desenhado = semente.length > 0 || sorteadoEm.length > 0;
+    var desenhado =
+      semente.length > 0 || sementeTrancada.length > 0 || sorteadoEm.length > 0;
     if (!desenhado) {
       exigir(
         Object.keys(mensagens).length === 0,
@@ -305,17 +311,34 @@
       );
       payloads = {};
     } else {
-      exigir(
-        semente.length === 64,
-        "A semente da edição " + virada + " não tem 64 caracteres hex."
-      );
-      try {
+      if (sementeTrancada.length > 0) {
         exigir(
-          Criptografia.hexParaOctetos(semente).length === 32,
-          "A semente da edição " + virada + " é inválida."
+          semente.length === 0,
+          "A edição " + virada + " tem a semente em claro e trancada ao mesmo tempo."
         );
-      } catch (erro) {
-        throw new ErroEstado("A semente da edição " + virada + " é inválida.");
+        try {
+          exigir(
+            Criptografia.decodificarBase32(sementeTrancada).length >= 28,
+            "A semente trancada da edição " + virada + " está incompleta."
+          );
+        } catch (erro) {
+          throw new ErroEstado(
+            "A semente trancada da edição " + virada + " é inválida."
+          );
+        }
+      } else {
+        exigir(
+          semente.length === 64,
+          "A semente da edição " + virada + " não tem 64 caracteres hex."
+        );
+        try {
+          exigir(
+            Criptografia.hexParaOctetos(semente).length === 32,
+            "A semente da edição " + virada + " é inválida."
+          );
+        } catch (erro) {
+          throw new ErroEstado("A semente da edição " + virada + " é inválida.");
+        }
       }
       exigir(
         sorteadoEm.length > 0,
@@ -341,6 +364,7 @@
       regra: regra,
       circular: dados.circular === true,
       semente: semente,
+      sementeTrancada: sementeTrancada,
       payloads: payloads,
       sorteadoEm: sorteadoEm,
       historicoUsado: historicoNormalizado
@@ -477,6 +501,7 @@
       chaves: chaves,
       regra: "ultima",
       semente: "",
+      sementeTrancada: "",
       payloads: {},
       sorteadoEm: "",
       historicoUsado: {}
@@ -518,6 +543,7 @@
       atual.chaves = chaves;
       atual.regra = "ultima";
       atual.semente = "";
+      atual.sementeTrancada = "";
       atual.payloads = {};
       atual.sorteadoEm = "";
       atual.historicoUsado = {};
@@ -644,6 +670,47 @@
     } catch (erro) {
       return false;
     }
+  }
+
+  // Chave de proteção do sorteador: fica só neste navegador, fora do estado.
+  function carregarChaveSorteador(armazenamento) {
+    var arm = armazenamento || armazenamentoPadrao();
+    if (!arm) {
+      return null;
+    }
+    try {
+      return Criptografia.analisarChaveSorteador(arm.getItem(CHAVE_SORTEADOR) || "");
+    } catch (erro) {
+      return null;
+    }
+  }
+
+  function salvarChaveSorteador(chave, armazenamento) {
+    var arm = armazenamento || armazenamentoPadrao();
+    var limpa = Criptografia.analisarChaveSorteador(chave);
+    if (!arm || !limpa) {
+      return false;
+    }
+    try {
+      arm.setItem(CHAVE_SORTEADOR, limpa);
+      return true;
+    } catch (erro) {
+      return false;
+    }
+  }
+
+  // Devolve a chave guardada; se ainda não existe, gera e guarda uma.
+  function garantirChaveSorteador(armazenamento) {
+    var existente = carregarChaveSorteador(armazenamento);
+    if (existente) {
+      return existente;
+    }
+    var nova = Criptografia.gerarChaveSorteador();
+    exigir(
+      salvarChaveSorteador(nova, armazenamento),
+      "Não deu para guardar a chave de proteção neste navegador."
+    );
+    return nova;
   }
 
   function limparChaveParticular(armazenamento) {
@@ -1063,13 +1130,21 @@
       });
   }
 
-  async function derivarMapaDaEdicao(estado, edicao) {
+  async function derivarMapaDaEdicao(estado, edicao, chaveSorteador) {
     if (edicao.pares) {
       return edicao.pares;
     }
     exigir(edicao.sorteadoEm, "A edição " + edicao.virada + " ainda não foi sorteada.");
+    var semente = edicao.semente;
+    if (!semente && edicao.sementeTrancada) {
+      // Uso interno, só para a regra de não repetir a última edição. A tela
+      // nunca mostra a semente nem o resultado.
+      var chave = chaveSorteador || carregarChaveSorteador();
+      exigir(chave, "Falta a chave de proteção do sorteador neste navegador.");
+      semente = await Criptografia.abrirComChave(edicao.sementeTrancada, chave);
+    }
     return Sorteio.derivarMapa({
-      semente: edicao.semente,
+      semente: semente,
       participantes: edicao.participantes,
       regra: edicao.regra,
       circular: edicao.circular === true,
@@ -1077,7 +1152,7 @@
     });
   }
 
-  async function mapasHistoricos(estado, virada) {
+  async function mapasHistoricos(estado, virada, chaveSorteador) {
     var amigo = estado.amigoOculto;
     var limite = String(virada || Sorteio.viradaAtual());
     var mapas = [];
@@ -1089,7 +1164,7 @@
       var chave = chavesEdicoes[indice];
       mapas.push({
         virada: chave,
-        mapa: await derivarMapaDaEdicao(estado, amigo.edicoes[chave])
+        mapa: await derivarMapaDaEdicao(estado, amigo.edicoes[chave], chaveSorteador)
       });
     }
     Object.keys(amigo.historicoManual).forEach(function (chave) {
@@ -1138,7 +1213,8 @@
 
   function registrarSorteioDaEdicao(edicao, dados) {
     exigir(!edicao.sorteadoEm, "Esta edição já foi sorteada.");
-    edicao.semente = dados.semente;
+    edicao.semente = dados.sementeTrancada ? "" : dados.semente;
+    edicao.sementeTrancada = dados.sementeTrancada || "";
     edicao.circular = true;
     edicao.payloads = Object.assign({}, dados.cargas);
     edicao.sorteadoEm = new Date().toISOString();
@@ -1148,6 +1224,45 @@
 
   function exportarBackup(estado) {
     return JSON.stringify(estado, null, 2);
+  }
+
+  // Arquivo único de backup: estado de todos os grupos (com as sementes
+  // trancadas) e a chave de proteção do sorteador, para abrir fora do app.
+  function exportarBackupCompleto(estado, chaveSorteador) {
+    var chave = chaveSorteador
+      ? Criptografia.analisarChaveSorteador(chaveSorteador)
+      : null;
+    return JSON.stringify(
+      {
+        tipo: TIPO_BACKUP,
+        versao: 1,
+        estado: estado,
+        sorteador: chave ? { chave: chave } : null
+      },
+      null,
+      2
+    );
+  }
+
+  // Se o texto é um backup completo, devolve { textoEstado, chaveSorteador };
+  // se for o formato antigo (só o estado), devolve null.
+  function lerBackupCompleto(texto) {
+    var dados;
+    try {
+      dados = JSON.parse(texto);
+    } catch (erro) {
+      return null;
+    }
+    if (!dados || typeof dados !== "object" || dados.tipo !== TIPO_BACKUP) {
+      return null;
+    }
+    exigir(dados.estado && typeof dados.estado === "object", "O backup não tem dados.");
+    var chave = null;
+    if (dados.sorteador && dados.sorteador.chave) {
+      chave = Criptografia.analisarChaveSorteador(dados.sorteador.chave);
+      exigir(chave, "A chave de proteção do backup é inválida.");
+    }
+    return { textoEstado: JSON.stringify(dados.estado), chaveSorteador: chave };
   }
 
   // Devolve { estado, modo }. Arquivo com vários grupos (ou o estado de um
@@ -1267,6 +1382,12 @@
     carregar: carregar,
     salvar: salvar,
     limpar: limpar,
+    TIPO_BACKUP: TIPO_BACKUP,
+    carregarChaveSorteador: carregarChaveSorteador,
+    salvarChaveSorteador: salvarChaveSorteador,
+    garantirChaveSorteador: garantirChaveSorteador,
+    exportarBackupCompleto: exportarBackupCompleto,
+    lerBackupCompleto: lerBackupCompleto,
     carregarChaveParticular: carregarChaveParticular,
     salvarChaveParticular: salvarChaveParticular,
     limparChaveParticular: limparChaveParticular,

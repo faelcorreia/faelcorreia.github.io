@@ -24,6 +24,8 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   var ALFABETO = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   var INFO = new TextEncoder().encode("gerenciador-amigo-oculto-v2");
+  // Info própria da chave de proteção do sorteador: nunca se confunde com a das mensagens.
+  var INFO_SORTEADOR = new TextEncoder().encode("gerenciador-amigo-oculto-sorteador-v1");
   // Todo texto cifrado tem exatamente este tamanho (preenchido com zeros), para
   // que o tamanho da carga não revele o tamanho do nome sorteado. Texto maior
   // que isso é recusado, nunca vira um segundo bloco.
@@ -486,6 +488,96 @@
     }
   }
 
+  // ---- Chave de proteção do sorteador (não toca nas mensagens das pessoas) ----
+  // É uma chave simétrica de 32 bytes, guardada no navegador do sorteador. Ela
+  // tranca a semente do sorteio, para que ninguém (nem o próprio sorteador)
+  // veja o resultado sem querer ao olhar o armazenamento do navegador.
+
+  function gerarChaveSorteador() {
+    var octetos = new Uint8Array(32);
+    globalThis.crypto.getRandomValues(octetos);
+    return codificarBase32(octetos);
+  }
+
+  function analisarChaveSorteador(valor) {
+    try {
+      var bruta = decodificarBase32(valor);
+      return bruta.length === 32 ? codificarBase32(bruta) : null;
+    } catch (erro) {
+      return null;
+    }
+  }
+
+  async function impressaoChaveSorteador(chave) {
+    var limpa = analisarChaveSorteador(chave);
+    if (!limpa) {
+      throw erroComCodigo("chave-sorteador", "A chave de proteção está inválida.");
+    }
+    var resumo = await resumoSha256(
+      concatenar([INFO_SORTEADOR, decodificarBase32(limpa)])
+    );
+    return codificarBase32(resumo).slice(0, 8);
+  }
+
+  async function chaveAesSorteador(chave, usos) {
+    var limpa = analisarChaveSorteador(chave);
+    if (!limpa) {
+      throw erroComCodigo("chave-sorteador", "A chave de proteção está inválida.");
+    }
+    var base = await globalThis.crypto.subtle.importKey(
+      "raw",
+      decodificarBase32(limpa),
+      "HKDF",
+      false,
+      ["deriveKey"]
+    );
+    return globalThis.crypto.subtle.deriveKey(
+      { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32), info: INFO_SORTEADOR },
+      base,
+      { name: "AES-GCM", length: 256 },
+      false,
+      usos
+    );
+  }
+
+  async function trancarComChave(texto, chave) {
+    var iv = new Uint8Array(12);
+    globalThis.crypto.getRandomValues(iv);
+    var cifrado = new Uint8Array(
+      await globalThis.crypto.subtle.encrypt(
+        { name: "AES-GCM", iv: iv, tagLength: 128 },
+        await chaveAesSorteador(chave, ["encrypt"]),
+        new TextEncoder().encode(texto)
+      )
+    );
+    return codificarBase32(concatenar([iv, cifrado]));
+  }
+
+  async function abrirComChave(carga, chave) {
+    var octetos;
+    try {
+      octetos = decodificarBase32(carga);
+    } catch (erro) {
+      throw erroMalformado();
+    }
+    if (octetos.length < 28) {
+      throw erroMalformado();
+    }
+    try {
+      var aberto = await globalThis.crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: octetos.slice(0, 12), tagLength: 128 },
+        await chaveAesSorteador(chave, ["decrypt"]),
+        octetos.slice(12)
+      );
+      return new TextDecoder("utf-8", { fatal: true }).decode(aberto);
+    } catch (erro) {
+      throw erroComCodigo(
+        "chave-sorteador",
+        "A chave de proteção do sorteador não abre esta edição."
+      );
+    }
+  }
+
   // Confere se uma linha é uma chave pública válida e devolve a forma limpa.
   function analisarChavePublica(valor) {
     try {
@@ -529,6 +621,11 @@
     suportaX25519: suportaX25519,
     criptografarPara: criptografarPara,
     decifrar: decifrar,
+    gerarChaveSorteador: gerarChaveSorteador,
+    analisarChaveSorteador: analisarChaveSorteador,
+    impressaoChaveSorteador: impressaoChaveSorteador,
+    trancarComChave: trancarComChave,
+    abrirComChave: abrirComChave,
     analisarChavePublica: analisarChavePublica,
     analisarChavePrivada: analisarChavePrivada
   };

@@ -132,3 +132,16 @@ os dados depois de uma confirmação.
 Na pasta da ferramenta:
 
     node --test tests/*.test.mjs
+
+## Chave de proteção do sorteador
+
+No primeiro sorteio o site cria uma chave de proteção e a guarda só neste navegador (aba Backup mostra
+apenas a impressão dela). A semente de cada sorteio é trancada com essa chave antes de gravar, então o
+`localStorage` não mostra o resultado sem querer. As chaves públicas das pessoas e as mensagens trancadas
+não mudam.
+
+O aplicativo não tem tela para abrir o resultado de uma edição protegida; ele só usa a semente por dentro,
+para não repetir a última edição no sorteio seguinte. A aba Backup baixa tudo em um arquivo só,
+`secret-santa-backup.json` (estado dos grupos, sementes trancadas e a chave de proteção). Para auditar,
+abra o arquivo fora do aplicativo: `node ferramentas/auditar-backup.mjs secret-santa-backup.json
+[--mostrar]`. Quem tiver o arquivo consegue ver os pares, então guarde com cuidado.
