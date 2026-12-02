@@ -58,6 +58,14 @@ edições passadas ficam como história:
 O histórico manual aceita `PESSOA1 tirou PESSOA2`, `PESSOA1 -> PESSOA2`, `PESSOA1: PESSOA2`, `PESSOA1,PESSOA2` ou `PESSOA1 PESSOA2`. Os
 pares precisam formar uma volta completa e os nomes precisam existir no grupo.
 
+## Grupos
+
+Dá para ter vários grupos no mesmo navegador, cada um com as suas pessoas, chaves e edições. Em
+**Grupos** você cria, renomeia, abre e exclui (a exclusão pede o nome do grupo). O grupo aberto
+aparece na faixa GRUPO, no topo de todas as telas do sorteador, e dá para trocar por ali. Dados de
+antes dos grupos viram um grupo só, sem perder nada. O backup guarda todos os grupos; um arquivo de
+um grupo só entra como grupo novo.
+
 ## Regras do sorteio
 
 - Ninguém tira a si mesmo.

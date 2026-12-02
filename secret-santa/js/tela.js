@@ -26,6 +26,7 @@
   var estado = Estado.carregar();
   var conteudoApp = null;
   var avisoGlobal = "";
+  var rotaAtual = { tipo: "inicio" };
   var viradaManualEditando = "";
   var registroAtualizacao = null;
   var recarregarAoAtivar = false;
@@ -331,6 +332,9 @@
     if (partes[0] === "gerar") {
       return { tipo: "gerar" };
     }
+    if (partes[0] === "grupos") {
+      return { tipo: "grupos" };
+    }
     if (partes[0] === "sorteador") {
       if (partes[1] === "edicao" && partes[2]) {
         return { tipo: "edicao", virada: partes[2] };
@@ -358,6 +362,7 @@
     if (
       rota.tipo === "sorteado" ||
       rota.tipo === "gerar" ||
+      rota.tipo === "grupos" ||
       rota.tipo === "sorteador"
     ) {
       destino = "#/";
@@ -365,6 +370,8 @@
       destino = "#/sorteador/edicoes";
     }
     montarMenu(rota);
+    rotaAtual = rota;
+    montarBarraGrupo();
     if (destino) {
       voltar.href = destino;
       voltar.hidden = false;
@@ -383,6 +390,7 @@
       ["#/", "Início", rota.tipo === "inicio"],
       ["#/gerar", "Gerar chave", rota.tipo === "gerar"],
       ["#/ver", "Ver resultado", rota.tipo === "sorteado"],
+      ["#/grupos", "Grupos", rota.tipo === "grupos"],
       ["#/sorteador/pessoas", "Pessoas", aba === "pessoas"],
       ["#/sorteador/edicoes", "Edições", aba === "edicoes"],
       [
@@ -402,6 +410,177 @@
         })
       );
     });
+  }
+
+  // Faixa fixa em toda tela de grupo: diz qual grupo está aberto e deixa trocar.
+  function montarBarraGrupo() {
+    var barra = document.getElementById("barra-grupo");
+    if (!barra) {
+      return;
+    }
+    var daGrupo =
+      rotaAtual.tipo === "sorteador" ||
+      rotaAtual.tipo === "edicao" ||
+      rotaAtual.tipo === "grupos";
+    barra.hidden = !daGrupo;
+    barra.textContent = "";
+    if (!daGrupo) {
+      return;
+    }
+    var seletor = criar("select", {
+      classe: "seletor",
+      id: "grupo-ativo",
+      atributos: { "aria-label": "Grupo aberto" }
+    });
+    Estado.listarGrupos(estado).forEach(function (grupo) {
+      var item = criar("option", { texto: grupo.nome, valor: grupo.id });
+      if (grupo.ativo) {
+        item.selected = true;
+      }
+      seletor.appendChild(item);
+    });
+    seletor.addEventListener("change", function () {
+      Estado.selecionarGrupo(estado, seletor.value);
+      Estado.garantirEdicaoAtual(estado);
+      salvar();
+      irPara(
+        rotaAtual.tipo === "edicao" ? "#/sorteador/edicoes" : window.location.hash
+      );
+    });
+    barra.appendChild(criar("span", { classe: "barra-grupo-rotulo", texto: "GRUPO" }));
+    barra.appendChild(seletor);
+    barra.appendChild(
+      criar("a", { texto: "Gerenciar", atributos: { href: "#/grupos" } })
+    );
+  }
+
+  function telaGrupos() {
+    var fragmento = document.createDocumentFragment();
+    fragmento.appendChild(titulo(1, "Grupos", "titulo-principal"));
+    fragmento.appendChild(
+      paragrafo(
+        "Cada grupo tem as suas pessoas, chaves e edições. O grupo aberto aparece na faixa GRUPO, no topo de todas as telas do sorteador.",
+        "introducao"
+      )
+    );
+    if (avisoGlobal) {
+      fragmento.appendChild(
+        criar("section", { classe: "cartao" }, [paragrafo(avisoGlobal, "destaque")])
+      );
+      avisoGlobal = "";
+    }
+
+    var statusNovo = status();
+    var campoNovo = criar("input", {
+      tipo: "text",
+      id: "novo-grupo",
+      placeholder: "NOME DO NOVO GRUPO",
+      atributos: { autocomplete: "off", maxlength: "60" }
+    });
+    somenteMaiusculas(campoNovo);
+    enterEnvia(campoNovo);
+    fragmento.appendChild(
+      criar("section", { classe: "cartao" }, [
+        titulo(2, "Novo grupo"),
+        campo("novo-grupo", "NOME", campoNovo),
+        botao(
+          "Criar grupo",
+          function () {
+            try {
+              Estado.criarGrupo(estado, campoNovo.value);
+              salvar();
+              irPara("#/sorteador/pessoas");
+            } catch (erro) {
+              mostrarErro(statusNovo, erro);
+            }
+          },
+          "primario"
+        ),
+        statusNovo
+      ])
+    );
+
+    Estado.listarGrupos(estado).forEach(function (grupo) {
+      var statusGrupo = status();
+      var campoNome = criar("input", {
+        tipo: "text",
+        id: "nome-" + grupo.id,
+        valor: grupo.nome,
+        atributos: { autocomplete: "off", maxlength: "60" }
+      });
+      somenteMaiusculas(campoNome);
+      enterEnvia(campoNome);
+      var topo = [criar("strong", { texto: grupo.nome })];
+      if (grupo.ativo) {
+        topo.push(criar("span", { classe: "selo recebida", texto: "aberto agora" }));
+      }
+      fragmento.appendChild(
+        criar("section", { classe: "cartao" + (grupo.ativo ? " grupo-ativo" : "") }, [
+          criar("div", { classe: "pessoa-topo" }, topo),
+          paragrafo(
+            grupo.pessoas +
+              (grupo.pessoas === 1 ? " pessoa" : " pessoas") +
+              " · " +
+              grupo.sorteadas +
+              (grupo.sorteadas === 1 ? " edição sorteada" : " edições sorteadas"),
+            "dica"
+          ),
+          campo("nome-" + grupo.id, "NOME", campoNome),
+          botao(
+            "Salvar nome",
+            function () {
+              try {
+                Estado.renomearGrupo(estado, grupo.id, campoNome.value);
+                salvar();
+                avisoGlobal = "Nome salvo.";
+                irPara("#/grupos");
+              } catch (erro) {
+                mostrarErro(statusGrupo, erro);
+              }
+            },
+            "secundario"
+          ),
+          botao(
+            grupo.ativo ? "Ir para as pessoas" : "Abrir este grupo",
+            function () {
+              Estado.selecionarGrupo(estado, grupo.id);
+              Estado.garantirEdicaoAtual(estado);
+              salvar();
+              irPara("#/sorteador/pessoas");
+            },
+            "primario"
+          ),
+          botao(
+            "Excluir",
+            function () {
+              var digitado = window.prompt(
+                "Excluir o grupo " +
+                  grupo.nome +
+                  " apaga as pessoas, chaves e edições dele deste navegador. Digite o nome do grupo para confirmar."
+              );
+              if (digitado === null) {
+                return;
+              }
+              if (Estado.normalizarNomeDeGrupo(digitado) !== grupo.nome) {
+                definirStatus(statusGrupo, "O nome não confere. Nada foi excluído.", true);
+                return;
+              }
+              try {
+                Estado.excluirGrupo(estado, grupo.id);
+                salvar();
+                avisoGlobal = "Grupo excluído.";
+                irPara("#/grupos");
+              } catch (erro) {
+                mostrarErro(statusGrupo, erro);
+              }
+            },
+            "perigo"
+          ),
+          statusGrupo
+        ])
+      );
+    });
+    return fragmento;
   }
 
   function temDados() {
@@ -876,10 +1055,16 @@
       }
     });
     campoNomeGrupo.addEventListener("change", function () {
-      amigo.nome = campoNomeGrupo.value.trim().toLocaleUpperCase("pt-BR") || "MEU GRUPO";
-      campoNomeGrupo.value = amigo.nome;
-      salvar();
-      definirStatus(statusNomeGrupo, "Nome do grupo salvo.", false);
+      try {
+        Estado.renomearGrupo(estado, estado.ativo, campoNomeGrupo.value);
+        campoNomeGrupo.value = amigo.nome;
+        salvar();
+        montarBarraGrupo();
+        definirStatus(statusNomeGrupo, "Nome do grupo salvo.", false);
+      } catch (erro) {
+        campoNomeGrupo.value = amigo.nome;
+        mostrarErro(statusNomeGrupo, erro);
+      }
     });
 
     fragmento.appendChild(titulo(1, "Pessoas", "titulo-principal"));
@@ -1633,7 +1818,7 @@
     }
     fragmento.appendChild(
       criar("section", { classe: "cartao" }, [
-        titulo(2, "Guardar uma cópia"),
+        titulo(2, "Guardar uma cópia de todos os grupos"),
         paragrafo(Estado.AVISO_BACKUP, "aviso-perigo"),
         botao(
           "Exportar backup",
@@ -1725,10 +1910,17 @@
       var leitor = new FileReader();
       leitor.onload = function () {
         try {
-          var importado = Estado.importarBackup(String(leitor.result || ""));
+          var lido = Estado.importarBackup(
+            String(leitor.result || ""),
+            undefined,
+            estado
+          );
+          var importado = lido.estado;
           if (
             !window.confirm(
-              "Substituir os dados atuais pelo backup? As pessoas e as edições de agora serão trocadas."
+              lido.modo === "adicionar"
+                ? "Adicionar o grupo do arquivo aos grupos que você já tem? Nada é trocado."
+                : "Substituir TODOS os grupos atuais pelos do backup? As pessoas e as edições de agora serão trocadas."
             )
           ) {
             definirStatus(statusImportar, "", false);
@@ -1777,6 +1969,8 @@
       var conteudo;
       if (rota.tipo === "sorteado") {
         conteudo = telaSorteado(rota.carga || "", "ver");
+      } else if (rota.tipo === "grupos") {
+        conteudo = telaGrupos();
       } else if (rota.tipo === "gerar") {
         conteudo = telaSorteado("", "gerar");
       } else if (rota.tipo === "sorteador") {

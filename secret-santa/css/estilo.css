@@ -1020,3 +1020,34 @@ textarea {
 .mensagem-explicacao {
   white-space: pre-wrap;
 }
+
+/* Faixa do grupo aberto: sempre à vista nas telas de grupo. */
+.barra-grupo {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 0.4rem 0.75rem;
+  background: rgba(255, 255, 255, 0.12);
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+}
+.barra-grupo[hidden] {
+  display: none;
+}
+.barra-grupo-rotulo {
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  font-size: 0.8rem;
+}
+.barra-grupo select {
+  flex: 1;
+  min-width: 0;
+}
+.barra-grupo a {
+  color: inherit;
+  white-space: nowrap;
+}
+.grupo-ativo {
+  outline: 2px solid currentColor;
+}

@@ -13,7 +13,7 @@
 // Ao publicar uma mudança nos arquivos do site, troque o número no fim desta
 // linha. Assim o navegador percebe que existe uma versão nova e mostra o aviso
 // para recarregar.
-const VERSAO = "revelador-amigo-oculto-v6";
+const VERSAO = "revelador-amigo-oculto-v7";
 const CACHE = VERSAO;
 const ARQUIVOS = [
   "./",
