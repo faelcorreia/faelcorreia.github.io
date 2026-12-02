@@ -120,13 +120,21 @@ a {
   display: none;
 }
 
+/* Todo botão começa sem a aparência nativa (fundo branco no Safari/iOS e no Chrome do Android). */
+button {
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: transparent;
+  -webkit-tap-highlight-color: transparent;
+}
+
 .link-metodo {
   display: flex;
   align-items: center;
   min-height: 44px;
   margin-left: auto;
   padding: 0;
-  background: none;
+  background-color: transparent;
   border: 0;
   color: var(--ouro);
   font: inherit;
