@@ -357,27 +357,9 @@
   }
 
   function configurarCabecalho(rota) {
-    var voltar = document.getElementById("voltar");
-    var destino = "";
-    if (
-      rota.tipo === "sorteado" ||
-      rota.tipo === "gerar" ||
-      rota.tipo === "grupos" ||
-      rota.tipo === "sorteador"
-    ) {
-      destino = "#/";
-    } else if (rota.tipo === "edicao") {
-      destino = "#/sorteador/edicoes";
-    }
     montarMenu(rota);
     rotaAtual = rota;
     montarBarraGrupo();
-    if (destino) {
-      voltar.href = destino;
-      voltar.hidden = false;
-    } else {
-      voltar.hidden = true;
-    }
   }
 
   function montarMenu(rota) {
