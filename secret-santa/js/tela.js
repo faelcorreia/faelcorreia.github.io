@@ -155,6 +155,74 @@
     );
   }
 
+  // Caixa de confirmação própria, no lugar da caixa padrão do navegador.
+  function confirmar(mensagem, opcoes) {
+    opcoes = opcoes || {};
+    return new Promise(function (resolver) {
+      var quemAbriu = document.activeElement;
+      var tituloId = "dialogo-titulo";
+      var botaoNao = criar("button", {
+        atributos: { type: "button" },
+        classe: "botao secundario",
+        texto: opcoes.cancelar || "Cancelar"
+      });
+      var botaoSim = criar("button", {
+        atributos: { type: "button" },
+        classe: "botao " + (opcoes.perigo ? "perigo" : "primario"),
+        texto: opcoes.confirmar || "Confirmar"
+      });
+      var caixa = criar(
+        "div",
+        {
+          classe: "dialogo",
+          atributos: { role: "alertdialog", tabindex: "-1" },
+          aria: { modal: "true", labelledby: tituloId }
+        },
+        [
+          criar("h2", { atributos: { id: tituloId }, texto: opcoes.titulo || "Confirmar" }),
+          criar("p", { texto: mensagem }),
+          criar("div", { classe: "dialogo-acoes" }, [botaoNao, botaoSim])
+        ]
+      );
+      var fundo = criar("div", { classe: "dialogo-fundo" }, [caixa]);
+
+      function fechar(resposta) {
+        document.removeEventListener("keydown", teclas, true);
+        fundo.remove();
+        if (quemAbriu && quemAbriu.focus) {
+          quemAbriu.focus();
+        }
+        resolver(resposta);
+      }
+
+      function teclas(evento) {
+        if (evento.key === "Escape") {
+          evento.preventDefault();
+          evento.stopPropagation();
+          fechar(false);
+        } else if (evento.key === "Tab") {
+          evento.preventDefault();
+          (document.activeElement === botaoNao ? botaoSim : botaoNao).focus();
+        }
+      }
+
+      botaoNao.addEventListener("click", function () {
+        fechar(false);
+      });
+      botaoSim.addEventListener("click", function () {
+        fechar(true);
+      });
+      fundo.addEventListener("click", function (evento) {
+        if (evento.target === fundo) {
+          fechar(false);
+        }
+      });
+      document.addEventListener("keydown", teclas, true);
+      document.body.appendChild(fundo);
+      (opcoes.perigo ? botaoNao : botaoSim).focus();
+    });
+  }
+
   function copiar(texto, elementoStatus) {
     if (!texto) {
       definirStatus(elementoStatus, "Nada para copiar.", true);
@@ -615,9 +683,10 @@
     async function gerarChave() {
       if (
         chaveAtual &&
-        !window.confirm(
-          "Você já tem uma chave. Gerar outra invalida a chave que você já enviou ao organizador: o resultado trancado com a antiga não abre mais. Gerar uma nova mesmo assim?"
-        )
+        !(await confirmar(
+          "Você já tem uma chave. Gerar outra invalida a chave que você já enviou ao organizador: o resultado trancado com a antiga não abre mais. Gerar uma nova mesmo assim?",
+          { titulo: "Gerar outra chave?", confirmar: "Gerar nova", perigo: true }
+        ))
       ) {
         return;
       }
@@ -920,13 +989,14 @@
         statusLinha,
         botao(
           "Remover",
-          function () {
+          async function () {
             if (
-              !window.confirm(
+              !(await confirmar(
                 "Remover " +
                   pessoa.nome +
-                  " do grupo? As edições já sorteadas não mudam."
-              )
+                  " do grupo? As edições já sorteadas não mudam.",
+                { titulo: "Remover pessoa?", confirmar: "Remover", perigo: true }
+              ))
             ) {
               return;
             }
@@ -1139,11 +1209,12 @@
               ),
               botao(
                 "Excluir",
-                function () {
+                async function () {
                   if (
-                    !window.confirm(
-                      "Excluir a edição passada " + manual.virada + "?"
-                    )
+                    !(await confirmar(
+                      "Excluir a edição passada " + manual.virada + "?",
+                      { titulo: "Excluir edição?", confirmar: "Excluir", perigo: true }
+                    ))
                   ) {
                     return;
                   }
@@ -1401,11 +1472,12 @@
         return;
       }
       if (
-        !window.confirm(
+        !(await confirmar(
           "Sortear a virada " +
             edicao.virada +
-            " agora? Depois de sortear, as mensagens ficam travadas."
-        )
+            " agora? Depois de sortear, as mensagens ficam travadas.",
+          { titulo: "Sortear agora?", confirmar: "Sortear" }
+        ))
       ) {
         return;
       }
@@ -1702,13 +1774,14 @@
       }
       definirStatus(statusImportar, "Lendo o arquivo...", false);
       var leitor = new FileReader();
-      leitor.onload = function () {
+      leitor.onload = async function () {
         try {
           var importado = Estado.importarBackup(String(leitor.result || ""));
           if (
-            !window.confirm(
-              "Substituir os dados atuais pelo backup? As pessoas e as edições de agora serão trocadas."
-            )
+            !(await confirmar(
+              "Substituir os dados atuais pelo backup? As pessoas e as edições de agora serão trocadas.",
+              { titulo: "Importar backup?", confirmar: "Substituir", perigo: true }
+            ))
           ) {
             definirStatus(statusImportar, "", false);
             return;

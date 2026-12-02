@@ -997,3 +997,47 @@ textarea {
 .mensagem-explicacao {
   white-space: pre-wrap;
 }
+
+/* Caixa de confirmação própria (no lugar da caixa padrão do navegador). */
+.dialogo-fundo {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(3, 15, 11, 0.72);
+}
+
+.dialogo {
+  width: 100%;
+  max-width: 24rem;
+  padding: 1.25rem;
+  background: var(--superficie-2);
+  border: 1px solid var(--ouro);
+  border-radius: 14px;
+  box-shadow: var(--sombra);
+  color: var(--texto);
+}
+
+.dialogo h2 {
+  margin: 0 0 0.5rem;
+  color: var(--ouro);
+  font-size: 1.1rem;
+}
+
+.dialogo p {
+  margin: 0 0 1rem;
+  line-height: 1.45;
+}
+
+.dialogo-acoes {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.dialogo-acoes .botao {
+  flex: 1;
+  margin-top: 0;
+}
