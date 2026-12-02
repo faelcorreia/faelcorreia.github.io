@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f2a20">
+<meta name="referrer" content="no-referrer">
+<title>Relevador de Amigo Oculto</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icones/icone-192.png">
+<link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+<header class="cabecalho">
+  <div class="cabecalho-conteudo">
+    <a id="voltar" class="voltar" href="#/" hidden aria-label="Voltar">←</a>
+    <a class="marca" href="#/" aria-label="Relevador de Amigo Oculto">
+      <svg class="ornamento" viewBox="0 0 40 40" aria-hidden="true" focusable="false">
+        <polygon class="estrela" points="20,2 23,10 31,10 25,15 27,23 20,18 13,23 15,15 9,10 17,10"></polygon>
+        <polygon class="arvore" points="20,12 29,26 24,26 32,36 8,36 16,26 11,26"></polygon>
+      </svg>
+      <span class="titulo-longo">Relevador de Amigo Oculto</span>
+      <span class="titulo-curto">Relevador</span>
+    </a>
+    <a class="link-metodo" href="#/metodo">Método</a>
+  </div>
+</header>
+
+<main id="app" class="conteudo"></main>
+
+<div id="aviso-atualizacao" class="aviso-atualizacao" hidden role="status">
+  <span>Nova versão disponível, recarregue.</span>
+  <button type="button" id="recarregar-atualizacao" class="botao secundario">Recarregar</button>
+</div>
+
+<footer class="rodape">Roda no seu navegador. Nada é enviado.</footer>
+
+<script src="js/criptografia.js"></script>
+<script src="js/sorteio.js"></script>
+<script src="js/estado.js"></script>
+<script src="js/tela.js"></script>
+</body>
+</html>
