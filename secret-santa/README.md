@@ -1,6 +1,6 @@
 # Gerenciador de Amigo Oculto
 
-Aplicativo estático de amigo oculto em que ninguém vê o resultado antes da hora — nem quem organiza.
+Aplicativo estático de amigo oculto em que ninguém vê o resultado antes da hora, nem quem organiza.
 Tudo roda no navegador, sem servidor, sem banco de dados, sem dependências e sem etapa de build.
 
 ## Publicar
@@ -30,7 +30,7 @@ Quem organiza:
 1. Em **Pessoas**, cadastra o nome de cada pessoa. Cada pessoa gera a própria chave no aparelho dela e
    manda só a chave pública. Cole a chave no campo da pessoa e confira a impressão digital.
 2. A virada atual já existe. A edição atual usa as pessoas e as chaves do grupo até o sorteio.
-3. Em **Edições**, escolha a regra, veja as chances e toque em **Sortear**.
+3. Em **Sorteio**, veja as chances e toque em **Sortear**.
 4. Depois do sorteio, cada pessoa tem **Copiar mensagem** e **Copiar link**. O site não mostra quem
    tirou quem.
 5. Em **Backup**, exporte o arquivo para trocar de aparelho ou guardar as edições.
@@ -58,14 +58,24 @@ edições passadas ficam como história:
 O histórico manual aceita `ANA tirou RAFA`, `ANA -> RAFA`, `ANA: RAFA`, `ANA,RAFA` ou `ANA RAFA`. Os
 pares precisam formar uma volta completa e os nomes precisam existir no grupo.
 
+## Grupos
+
+Dá para ter vários grupos no mesmo navegador, cada um com as suas pessoas, chaves e edições. Em
+**Grupos** você cria, renomeia, abre e exclui (a exclusão pede o nome do grupo). O grupo aberto
+aparece na faixa GRUPO, no topo de todas as telas do sorteador, e dá para trocar por ali. Dados de
+antes dos grupos viram um grupo só, sem perder nada. O backup guarda todos os grupos; um arquivo de
+um grupo só entra como grupo novo.
+
 ## Regras do sorteio
 
 - Ninguém tira a si mesmo.
-- **Só a última edição cadastrada**: não repete o par da edição mais recente antes da atual.
-- **Todas as edições cadastradas**: não repete par de nenhuma edição anterior.
+- Não repete nenhum par da última edição cadastrada.
+- O resultado forma um círculo único: A tira B, B tira C, e assim até o último tirar A.
+
+O embaralhamento é aleatório e sem filtro. Ele só é validado depois, e sorteia de novo se não passar.
 
 A tela da edição mostra as regras do tabuleiro e as chances: o número exato de sorteios completos e
-quantas opções cada pessoa tem. A conta é exata até 16 pessoas; acima disso o app mostra “mais de 1
+quantas opções cada pessoa tem, contando só círculos únicos. A conta é exata até 16 pessoas; acima disso o app mostra “mais de 1
 milhão”.
 
 O sorteio é feito a partir de uma semente de 32 bytes. A mesma semente e o mesmo histórico produzem o
@@ -95,9 +105,7 @@ Safari, então a chave privada precisa estar guardada fora do navegador.
 
 ## Endereço dos links
 
-Em `http://` e `https://`, o endereço usado nos links é o da própria página, mostrado só para leitura.
-Em `file://`, o campo fica editável para o dono trocar pelo endereço publicado antes de copiar as
-mensagens.
+Os links usam o endereço da própria página. Para abrir pelo link, publique a página e use o endereço dela.
 
 ## Método
 

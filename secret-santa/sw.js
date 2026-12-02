@@ -13,7 +13,7 @@
 // Ao publicar uma mudança nos arquivos do site, troque o número no fim desta
 // linha. Assim o navegador percebe que existe uma versão nova e mostra o aviso
 // para recarregar.
-const VERSAO = "gerenciador-amigo-oculto-v5";
+const VERSAO = "gerenciador-amigo-oculto-v9";
 const CACHE = VERSAO;
 const ARQUIVOS = [
   "./",
@@ -24,6 +24,7 @@ const ARQUIVOS = [
   "./js/estado.js",
   "./js/tela.js",
   "./manifest.webmanifest",
+  "./icones/favicon.svg",
   "./icones/icone-192.png",
   "./icones/icone-512.png",
   "./icones/icone-maskable-192.png",

@@ -86,23 +86,6 @@ a {
   padding: 0.55rem 1rem;
 }
 
-.voltar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
-  color: var(--texto);
-  font-size: 1.5rem;
-  line-height: 1;
-  text-decoration: none;
-  border-radius: 10px;
-}
-
-.voltar:hover {
-  background: var(--superficie-2);
-}
-
 .marca {
   display: flex;
   align-items: center;
@@ -142,7 +125,7 @@ a {
   align-items: center;
   min-height: 44px;
   margin-left: auto;
-  padding: 0 0.35rem;
+  padding: 0;
   background: none;
   border: 0;
   color: var(--ouro);
@@ -994,8 +977,98 @@ textarea {
   }
 }
 
+/* Caixas de nome, ano e confirmação: só maiúsculas (as de chave ficam como estão). */
+.maiusculas {
+  text-transform: uppercase;
+}
+
+.maiusculas::placeholder {
+  text-transform: uppercase;
+}
+
+/* Menu do topo: mesma largura e margem do cabeçalho; quebra de linha se não couber. */
+.menu {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 0 1rem 0.55rem;
+  flex-wrap: wrap;
+}
+
+.menu a {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 0.6rem;
+  color: var(--texto);
+  font-size: 0.88rem;
+  line-height: 1;
+  text-decoration: none;
+  background: var(--superficie-2);
+  border: 1px solid var(--borda);
+  border-radius: 999px;
+}
+
+.menu a[aria-current="page"] {
+  color: var(--fundo);
+  font-weight: 700;
+  background: var(--ouro);
+  border-color: var(--ouro);
+}
+
 .mensagem-explicacao {
   white-space: pre-wrap;
+}
+
+/* Faixa do grupo aberto: mesma largura e margem do cabeçalho. */
+.barra-grupo {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 0.1rem 1rem 0.6rem;
+}
+
+.barra-grupo-rotulo {
+  flex: none;
+  color: var(--ouro);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.barra-grupo select {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0.3rem 0.6rem;
+}
+
+.barra-grupo a {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: 36px;
+  color: var(--ouro);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .menu,
+  .barra-grupo {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+}
+
+.grupo-ativo {
+  outline: 2px solid currentColor;
 }
 
 /* Caixa de confirmação própria (no lugar da caixa padrão do navegador). */
@@ -1040,4 +1113,9 @@ textarea {
 .dialogo-acoes .botao {
   flex: 1;
   margin-top: 0;
+}
+
+.dialogo-campo {
+  width: 100%;
+  margin: 0 0 1rem;
 }

@@ -31,8 +31,9 @@
   var CHAVE_ARMAZENAMENTO = "relevador-amigo-oculto";
   var CHAVE_PARTICIPANTE = "relevador-amigo-oculto-chave";
   var VERSAO = 1;
+  var VERSAO_ESTADO = 2;
   var AVISO_BACKUP =
-    "O backup contém o grupo inteiro: pessoas, chaves públicas, edições, mensagens e sementes. Quem tiver o arquivo consegue refazer o sorteio e ver os pares das edições que já foram sorteadas, inclusive o organizador. Guarde com cuidado.";
+    "O backup contém todos os grupos: pessoas, chaves públicas, edições, mensagens e sementes. Quem tiver o arquivo consegue refazer o sorteio e ver os pares das edições que já foram sorteadas, inclusive o organizador. Guarde com cuidado.";
 
   function ErroEstado(mensagem) {
     var erro = new Error(mensagem);
@@ -338,6 +339,7 @@
       participantes: participantes,
       chaves: chaves,
       regra: regra,
+      circular: dados.circular === true,
       semente: semente,
       payloads: payloads,
       sorteadoEm: sorteadoEm,
@@ -399,13 +401,65 @@
     };
   }
 
+  function novoIdDeGrupo(existentes) {
+    var id;
+    do {
+      id =
+        "g" +
+        Date.now().toString(36) +
+        Math.floor(Math.random() * 46656).toString(36);
+    } while (existentes && existentes[id]);
+    return id;
+  }
+
+  function normalizarNomeDeGrupo(nome) {
+    return String(nome === null || nome === undefined ? "" : nome)
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLocaleUpperCase("pt-BR")
+      .slice(0, 60);
+  }
+
+  // "amigoOculto" é sempre o grupo ativo. Fica de fora do JSON (não enumerável):
+  // o que vai para o armazenamento é só "grupos" e "ativo".
+  function montarEstado(grupos, ativo) {
+    var estado = { versao: VERSAO_ESTADO, ativo: ativo, grupos: grupos };
+    Object.defineProperty(estado, "amigoOculto", {
+      enumerable: false,
+      get: function () {
+        return estado.grupos[estado.ativo];
+      }
+    });
+    return estado;
+  }
+
   function validarEstado(dados) {
     exigir(dados && typeof dados === "object", "O arquivo não tem dados.");
-    exigir(dados.versao === VERSAO, "A versão do arquivo não é compatível.");
-    return {
-      versao: VERSAO,
-      amigoOculto: validarAmigoOculto(dados.amigoOculto)
-    };
+    if (dados.versao === VERSAO) {
+      var id = novoIdDeGrupo();
+      var unico = {};
+      unico[id] = validarAmigoOculto(dados.amigoOculto);
+      unico[id].nome = normalizarNomeDeGrupo(unico[id].nome) || "MEU GRUPO";
+      return montarEstado(unico, id);
+    }
+    exigir(dados.versao === VERSAO_ESTADO, "A versão do arquivo não é compatível.");
+    exigir(
+      dados.grupos && typeof dados.grupos === "object",
+      "O arquivo não tem grupos."
+    );
+    var ids = Object.keys(dados.grupos);
+    exigir(ids.length > 0, "O arquivo não tem nenhum grupo.");
+    var grupos = {};
+    var nomes = new Set();
+    ids.forEach(function (idGrupo) {
+      var grupo = validarAmigoOculto(dados.grupos[idGrupo]);
+      grupo.nome = normalizarNomeDeGrupo(grupo.nome) || "GRUPO";
+      exigir(!nomes.has(grupo.nome), "Há dois grupos com o nome " + grupo.nome + ".");
+      nomes.add(grupo.nome);
+      grupos[idGrupo] = grupo;
+    });
+    var ativo = grupos[dados.ativo] ? dados.ativo : ids[0];
+    return montarEstado(grupos, ativo);
   }
 
   function novaEdicao(virada, amigo) {
@@ -430,7 +484,16 @@
   }
 
   function garantirEdicaoAtual(estado, data) {
-    var amigo = estado.amigoOculto;
+    return garantirEdicaoDoGrupo(estado.amigoOculto, data);
+  }
+
+  function garantirEdicoes(estado, data) {
+    Object.keys(estado.grupos).forEach(function (id) {
+      garantirEdicaoDoGrupo(estado.grupos[id], data);
+    });
+  }
+
+  function garantirEdicaoDoGrupo(amigo, data) {
     var virada = Sorteio.viradaAtual(data);
     Object.keys(amigo.edicoes).forEach(function (outra) {
       if (outra < virada && !amigo.edicoes[outra].sorteadoEm) {
@@ -453,9 +516,7 @@
       });
       atual.participantes = participantes;
       atual.chaves = chaves;
-      if (Sorteio.REGRAS.indexOf(atual.regra) === -1) {
-        atual.regra = "ultima";
-      }
+      atual.regra = "ultima";
       atual.semente = "";
       atual.payloads = {};
       atual.sorteadoEm = "";
@@ -464,17 +525,21 @@
     return atual;
   }
 
-  function estadoVazio(data) {
-    var estado = {
-      versao: VERSAO,
-      amigoOculto: {
-        nome: "Meu grupo",
-        pessoas: [],
-        edicoes: {},
-        historicoManual: {}
-      }
+  function grupoVazio(nome) {
+    return {
+      nome: nome || "MEU GRUPO",
+      pessoas: [],
+      edicoes: {},
+      historicoManual: {}
     };
-    garantirEdicaoAtual(estado, data);
+  }
+
+  function estadoVazio(data) {
+    var id = novoIdDeGrupo();
+    var grupos = {};
+    grupos[id] = grupoVazio();
+    var estado = montarEstado(grupos, id);
+    garantirEdicoes(estado, data);
     return estado;
   }
 
@@ -491,7 +556,7 @@
         return vazio;
       }
       var estado = validarEstado(JSON.parse(bruto));
-      garantirEdicaoAtual(estado, data);
+      garantirEdicoes(estado, data);
       salvar(estado, arm);
       return estado;
     } catch (erro) {
@@ -1007,6 +1072,7 @@
       semente: edicao.semente,
       participantes: edicao.participantes,
       regra: edicao.regra,
+      circular: edicao.circular === true,
       mapasAnteriores: mapasDeHistoricoUsado(edicao.historicoUsado)
     });
   }
@@ -1073,6 +1139,7 @@
   function registrarSorteioDaEdicao(edicao, dados) {
     exigir(!edicao.sorteadoEm, "Esta edição já foi sorteada.");
     edicao.semente = dados.semente;
+    edicao.circular = true;
     edicao.payloads = Object.assign({}, dados.cargas);
     edicao.sorteadoEm = new Date().toISOString();
     edicao.historicoUsado = Object.assign({}, dados.historicoUsado);
@@ -1080,10 +1147,13 @@
   }
 
   function exportarBackup(estado) {
-    return JSON.stringify(estado.amigoOculto, null, 2);
+    return JSON.stringify(estado, null, 2);
   }
 
-  function importarBackup(texto, data) {
+  // Devolve { estado, modo }. Arquivo com vários grupos (ou o estado de um
+  // aparelho) substitui tudo; arquivo com um grupo só, do formato antigo, entra
+  // como um grupo novo ao lado dos que já existem.
+  function importarBackup(texto, data, atual) {
     var dados;
     try {
       dados = JSON.parse(texto);
@@ -1091,16 +1161,98 @@
       throw new ErroEstado("O arquivo não é um JSON válido.");
     }
     var importado;
-    if (dados && typeof dados === "object" && dados.amigoOculto) {
+    var modo = "substituir";
+    if (dados && typeof dados === "object" && (dados.grupos || dados.amigoOculto)) {
       importado = validarEstado(dados);
     } else {
-      importado = {
-        versao: VERSAO,
-        amigoOculto: validarAmigoOculto(dados)
-      };
+      var grupo = validarAmigoOculto(dados);
+      if (atual) {
+        grupo.nome = normalizarNomeDeGrupo(grupo.nome) || "GRUPO";
+        var existentes = Object.keys(atual.grupos).map(function (id) {
+          return atual.grupos[id].nome;
+        });
+        var base = grupo.nome;
+        var contador = 2;
+        while (existentes.indexOf(grupo.nome) !== -1) {
+          grupo.nome = base + " " + contador;
+          contador += 1;
+        }
+        var copia = {};
+        Object.keys(atual.grupos).forEach(function (id) {
+          copia[id] = clonar(atual.grupos[id]);
+        });
+        var idNovo = novoIdDeGrupo(copia);
+        copia[idNovo] = grupo;
+        importado = montarEstado(copia, idNovo);
+        modo = "adicionar";
+      } else {
+        var unico = {};
+        var idUnico = novoIdDeGrupo();
+        unico[idUnico] = grupo;
+        importado = montarEstado(unico, idUnico);
+      }
     }
-    garantirEdicaoAtual(importado, data);
-    return importado;
+    garantirEdicoes(importado, data);
+    return { estado: importado, modo: modo };
+  }
+
+  function listarGrupos(estado) {
+    return Object.keys(estado.grupos)
+      .map(function (id) {
+        var grupo = estado.grupos[id];
+        return {
+          id: id,
+          nome: grupo.nome,
+          ativo: id === estado.ativo,
+          pessoas: grupo.pessoas.length,
+          sorteadas: Object.keys(grupo.edicoes).filter(function (virada) {
+            return grupo.edicoes[virada].sorteadoEm;
+          }).length
+        };
+      })
+      .sort(function (a, b) {
+        return a.nome.localeCompare(b.nome, "pt-BR");
+      });
+  }
+
+  function nomeDeGrupoLivre(estado, nome, exceto) {
+    var normalizado = normalizarNomeDeGrupo(nome);
+    exigir(normalizado.length > 0, "Digite um nome para o grupo.");
+    Object.keys(estado.grupos).forEach(function (id) {
+      exigir(
+        id === exceto || estado.grupos[id].nome !== normalizado,
+        "Já existe um grupo com o nome " + normalizado + "."
+      );
+    });
+    return normalizado;
+  }
+
+  function criarGrupo(estado, nome, data) {
+    var normalizado = nomeDeGrupoLivre(estado, nome);
+    var id = novoIdDeGrupo(estado.grupos);
+    estado.grupos[id] = grupoVazio(normalizado);
+    garantirEdicaoDoGrupo(estado.grupos[id], data);
+    estado.ativo = id;
+    return id;
+  }
+
+  function renomearGrupo(estado, id, nome) {
+    exigir(estado.grupos[id], "O grupo não existe.");
+    estado.grupos[id].nome = nomeDeGrupoLivre(estado, nome, id);
+  }
+
+  function selecionarGrupo(estado, id) {
+    exigir(estado.grupos[id], "O grupo não existe.");
+    estado.ativo = id;
+  }
+
+  function excluirGrupo(estado, id) {
+    exigir(estado.grupos[id], "O grupo não existe.");
+    exigir(Object.keys(estado.grupos).length > 1, "É preciso manter pelo menos um grupo.");
+    delete estado.grupos[id];
+    if (estado.ativo === id) {
+      estado.ativo = listarGrupos(estado)[0].id;
+    }
   }
 
   return {
@@ -1122,6 +1274,12 @@
     removerPessoa: removerPessoa,
     atualizarChavePessoa: atualizarChavePessoa,
     garantirEdicaoAtual: garantirEdicaoAtual,
+    listarGrupos: listarGrupos,
+    criarGrupo: criarGrupo,
+    renomearGrupo: renomearGrupo,
+    selecionarGrupo: selecionarGrupo,
+    excluirGrupo: excluirGrupo,
+    normalizarNomeDeGrupo: normalizarNomeDeGrupo,
     obterEdicao: obterEdicao,
     listarEdicoes: listarEdicoes,
     atualizarRegraDaEdicao: atualizarRegraDaEdicao,

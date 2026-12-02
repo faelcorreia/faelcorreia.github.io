@@ -10,8 +10,10 @@
  * organiza, e o grupo combina que o organizador não olha. Para abrir a própria
  * mensagem, cada pessoa precisa da chave privada.
  *
- * A regra é simples: ninguém tira a si mesmo, e o grupo escolhe se quer evitar
- * repetir pares da última edição cadastrada ou de todas as edições.
+ * O embaralhamento é aleatório e sem filtro. Depois ele só é validado: ninguém
+ * tira a si mesmo, nenhum par repete a última edição cadastrada e o resultado
+ * forma um círculo único (A tira B, B tira C, ... e o último tira A). Se não
+ * passar, sorteia de novo.
  *
  * A unidade do sorteio é a virada, que cobre dois anos. A virada 2026-2027,
  * por exemplo, é a confraternização de dezembro de 2026 e o começo de 2027.
@@ -38,14 +40,13 @@
     return erro;
   }
 
-  // Deixa o nome do jeito que o grupo usa: sem acento, em maiúsculas e com um
-  // espaço só entre as palavras. "JOÃO" vira "JOAO".
+  // Deixa o nome do jeito que o grupo usa: em maiúsculas, com acento, e com um
+  // espaço só entre as palavras. "joão" vira "JOÃO".
   function normalizarNome(valor) {
     return String(valor === null || valor === undefined ? "" : valor)
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toUpperCase()
-      .replace(/[^A-Z0-9\s]+/g, " ")
+      .normalize("NFC")
+      .toLocaleUpperCase("pt-BR")
+      .replace(/[^\p{L}\p{N}\s]+/gu, " ")
       .replace(/\s+/g, " ")
       .trim();
   }
@@ -135,12 +136,31 @@
     return proibidos;
   }
 
-  function mapaValido(mapa, proibidos) {
+  // Um círculo só: seguindo "quem tira quem" a partir de qualquer pessoa, passa
+  // por todo mundo antes de voltar ao começo.
+  function mapaCircular(mapa) {
+    var nomes = Object.keys(mapa);
+    if (nomes.length === 0) {
+      return false;
+    }
+    var atual = nomes[0];
+    var passos = 0;
+    do {
+      atual = mapa[atual];
+      passos += 1;
+    } while (atual !== nomes[0] && passos <= nomes.length);
+    return passos === nomes.length;
+  }
+
+  function mapaValido(mapa, proibidos, circular) {
     var chaves = Object.keys(mapa);
     var alvos = chaves.map(function (nome) {
       return mapa[nome];
     });
     if (alvos.length !== new Set(alvos).size) {
+      return false;
+    }
+    if (circular && !mapaCircular(mapa)) {
       return false;
     }
     var indice;
@@ -160,12 +180,14 @@
   // O HMAC transforma a semente e o nome num número diferente para cada
   // pessoa. Ordenar por esse número embaralha as pessoas de um jeito que
   // ninguém consegue prever sem a semente. Se a regra não permitir aquele
-  // resultado, tentamos de novo com um número de tentativa diferente.
+  // resultado (ou se não fechar um círculo), tentamos de novo com um número de
+  // tentativa diferente.
   async function derivarMapa(opcoes) {
     var semente = opcoes.semente;
     var participantes = (opcoes.participantes || []).slice();
     var regra = opcoes.regra || "ultima";
     var mapasAnteriores = opcoes.mapasAnteriores || [];
+    var circular = opcoes.circular !== false;
 
     if (REGRAS.indexOf(regra) === -1) {
       throw ErroSorteio("A regra escolhida não existe.");
@@ -208,7 +230,7 @@
       for (indice = 0; indice < participantes.length; indice += 1) {
         mapa[participantes[indice]] = participantes[indices[indice]];
       }
-      if (mapaValido(mapa, proibidos)) {
+      if (mapaValido(mapa, proibidos, circular)) {
         return mapa;
       }
     }
@@ -258,145 +280,112 @@
     return { mapa: mapa, cargas: cargas, resumos: resumos };
   }
 
-  // Conta exatamente quantos sorteios completos existem. A conta é feita
-  // colocando uma coluna por vez numa máscara de bits: cada pessoa (linha)
-  // escolhe uma pessoa (coluna) ainda livre. O número de linhas já colocadas
-  // é o número de bits ligados na máscara.
+  // Conta exatamente quantos sorteios válidos existem: círculos únicos que
+  // passam por todas as pessoas sem usar um par proibido. A conta usa máscara de
+  // bits: f[máscara][v] são os caminhos que saem da pessoa 0, passam pelas
+  // pessoas da máscara e terminam em v; b[máscara][v] são os caminhos que saem
+  // de v, passam pelas pessoas da máscara (sem a 0) e voltam para a 0.
   //
   // Também conta quantas opções cada pessoa tem em pelo menos um sorteio
-  // completo. Isso não é a mesma coisa que contar alvos permitidos: um alvo
-  // pode existir na linha mas não fechar um sorteio completo.
+  // válido: um alvo pode ser permitido e mesmo assim não fechar o círculo.
   function contarSorteios(participantes, proibidos) {
     var nomes = (participantes || []).slice();
-    var totalPessoas = nomes.length;
-    if (new Set(nomes).size !== nomes.length) {
-      return { exato: true, total: 0, porPessoa: nomes.map(function () { return 0; }) };
+    var n = nomes.length;
+    var zeros = function () {
+      return nomes.map(function () { return 0; });
+    };
+    if (new Set(nomes).size !== n || n < 2) {
+      return { exato: true, total: 0, porPessoa: zeros() };
     }
-    if (totalPessoas < 2) {
-      return { exato: true, total: 0, porPessoa: nomes.map(function () { return 0; }) };
-    }
-    if (totalPessoas > 16) {
+    if (n > 16) {
       return { exato: false, total: null, porPessoa: null };
     }
-
     var conjunto =
       proibidos instanceof Set ? proibidos : new Set(proibidos || []);
-    var limite = 1 << totalPessoas;
-    var bits = new Uint8Array(limite);
-    var mascarasPorBits = [];
-    var indiceBits;
-    for (indiceBits = 0; indiceBits <= totalPessoas; indiceBits += 1) {
-      mascarasPorBits.push([]);
+    var ok = [];
+    var i;
+    var j;
+    for (i = 0; i < n; i += 1) {
+      ok.push([]);
+      for (j = 0; j < n; j += 1) {
+        ok[i].push(i !== j && !conjunto.has(nomes[i] + "\u0000" + nomes[j]));
+      }
     }
+    var limite = 1 << n;
+    var cheia = limite - 1;
+    var f = new Float64Array(limite * n);
+    var b = new Float64Array(limite * n);
     var mascara;
-    for (mascara = 0; mascara < limite; mascara += 1) {
-      if (mascara > 0) {
-        bits[mascara] = bits[mascara >> 1] + (mascara & 1);
-      }
-      mascarasPorBits[bits[mascara]].push(mascara);
-    }
-
-    // Caminho da esquerda: primeiras linhas já colocadas.
-    var daEsquerda = new Float64Array(limite);
-    daEsquerda[0] = 1;
-    var linha;
-    for (linha = 0; linha < totalPessoas; linha += 1) {
-      var mascarasDaLinha = mascarasPorBits[linha];
-      var posicaoMascara;
-      for (posicaoMascara = 0; posicaoMascara < mascarasDaLinha.length; posicaoMascara += 1) {
-        mascara = mascarasDaLinha[posicaoMascara];
-        var valor = daEsquerda[mascara];
-        if (!valor) {
+    var v;
+    var u;
+    f[1 * n + 0] = 1;
+    for (mascara = 1; mascara < limite; mascara += 2) {
+      for (v = 0; v < n; v += 1) {
+        var valorF = f[mascara * n + v];
+        if (!valorF) {
           continue;
         }
-        var nomeDaLinha = nomes[linha];
-        var coluna;
-        for (coluna = 0; coluna < totalPessoas; coluna += 1) {
-          var bitColuna = 1 << coluna;
-          if (mascara & bitColuna) {
-            continue;
+        for (u = 1; u < n; u += 1) {
+          if (!(mascara & (1 << u)) && ok[v][u]) {
+            f[(mascara | (1 << u)) * n + u] += valorF;
           }
-          if (coluna === linha) {
-            continue;
-          }
-          if (conjunto.has(nomeDaLinha + "\u0000" + nomes[coluna])) {
-            continue;
-          }
-          daEsquerda[mascara | bitColuna] += valor;
         }
       }
     }
-
-    var total = daEsquerda[limite - 1];
-
-    // Caminho da direita: últimas linhas que ainda faltam colocar.
-    var daDireita = new Float64Array(limite);
-    daDireita[0] = 1;
-    var tamanho;
-    for (tamanho = 1; tamanho <= totalPessoas; tamanho += 1) {
-      var mascarasDoTamanho = mascarasPorBits[tamanho];
-      var posicaoDireita;
-      for (posicaoDireita = 0; posicaoDireita < mascarasDoTamanho.length; posicaoDireita += 1) {
-        var mascaraDireita = mascarasDoTamanho[posicaoDireita];
-        var linhaDireita = totalPessoas - tamanho;
-        var nomeDireita = nomes[linhaDireita];
-        var somaDireita = 0;
-        var colunaDireita;
-        for (colunaDireita = 0; colunaDireita < totalPessoas; colunaDireita += 1) {
-          var bitDireita = 1 << colunaDireita;
-          if (!(mascaraDireita & bitDireita)) {
-            continue;
-          }
-          if (colunaDireita === linhaDireita) {
-            continue;
-          }
-          if (conjunto.has(nomeDireita + "\u0000" + nomes[colunaDireita])) {
-            continue;
-          }
-          somaDireita += daDireita[mascaraDireita ^ bitDireita];
-        }
-        daDireita[mascaraDireita] = somaDireita;
-      }
-    }
-
-    var porPessoa = new Array(totalPessoas);
-    var pessoa;
-    for (pessoa = 0; pessoa < totalPessoas; pessoa += 1) {
-      var opcoes = 0;
-      var alvo;
-      for (alvo = 0; alvo < totalPessoas; alvo += 1) {
-        if (pessoa === alvo) {
+    for (mascara = 2; mascara < limite; mascara += 2) {
+      for (v = 1; v < n; v += 1) {
+        if (!(mascara & (1 << v))) {
           continue;
         }
-        if (conjunto.has(nomes[pessoa] + "\u0000" + nomes[alvo])) {
+        var resto = mascara ^ (1 << v);
+        if (resto === 0) {
+          b[mascara * n + v] = ok[v][0] ? 1 : 0;
           continue;
         }
-        var somaComAlvo = 0;
-        var mascarasPessoa = mascarasPorBits[pessoa];
-        var posicaoPessoa;
-        for (posicaoPessoa = 0; posicaoPessoa < mascarasPessoa.length; posicaoPessoa += 1) {
-          var mascaraPessoa = mascarasPessoa[posicaoPessoa];
-          if (mascaraPessoa & (1 << alvo)) {
-            continue;
-          }
-          var prefixo = daEsquerda[mascaraPessoa];
-          if (!prefixo) {
-            continue;
-          }
-          var restante =
-            (limite - 1) ^ mascaraPessoa ^ (1 << alvo);
-          var sufixo = daDireita[restante];
-          if (sufixo) {
-            somaComAlvo += prefixo * sufixo;
+        var soma = 0;
+        for (u = 1; u < n; u += 1) {
+          if ((resto & (1 << u)) && ok[v][u]) {
+            soma += b[resto * n + u];
           }
         }
-        if (somaComAlvo > 0) {
-          opcoes += 1;
+        b[mascara * n + v] = soma;
+      }
+    }
+    var total = 0;
+    for (v = 1; v < n; v += 1) {
+      if (ok[v][0]) {
+        total += f[cheia * n + v];
+      }
+    }
+    var porPessoa = zeros();
+    var semZero = cheia ^ 1;
+    for (i = 0; i < n; i += 1) {
+      for (j = 0; j < n; j += 1) {
+        if (!ok[i][j]) {
+          continue;
+        }
+        var existe = false;
+        if (i === 0) {
+          existe = b[semZero * n + j] > 0;
+        } else if (j === 0) {
+          existe = f[cheia * n + i] > 0;
+        } else {
+          for (mascara = 1; mascara < limite && !existe; mascara += 2) {
+            if (
+              (mascara & (1 << i)) &&
+              !(mascara & (1 << j)) &&
+              f[mascara * n + i] > 0 &&
+              b[(cheia ^ mascara) * n + j] > 0
+            ) {
+              existe = true;
+            }
+          }
+        }
+        if (existe) {
+          porPessoa[i] += 1;
         }
       }
-      porPessoa[pessoa] = opcoes;
     }
-
     return { exato: true, total: total, porPessoa: porPessoa };
   }
 

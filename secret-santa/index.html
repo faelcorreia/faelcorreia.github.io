@@ -7,13 +7,13 @@
 <meta name="referrer" content="no-referrer">
 <title>Gerenciador de Amigo Oculto</title>
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icones/favicon.svg">
 <link rel="apple-touch-icon" href="icones/icone-192.png">
 <link rel="stylesheet" href="css/estilo.css">
 </head>
 <body>
 <header class="cabecalho">
   <div class="cabecalho-conteudo">
-    <a id="voltar" class="voltar" href="#/" hidden aria-label="Voltar">←</a>
     <a class="marca" href="#/" aria-label="Gerenciador de Amigo Oculto">
       <svg class="ornamento" viewBox="0 0 40 40" aria-hidden="true" focusable="false">
         <polygon class="estrela" points="20,2 23,10 31,10 25,15 27,23 20,18 13,23 15,15 9,10 17,10"></polygon>
@@ -24,6 +24,8 @@
     </a>
     <button type="button" id="abrir-metodo" class="link-metodo">Método</button>
   </div>
+  <nav id="menu" class="menu" aria-label="Telas"></nav>
+  <div id="barra-grupo" class="barra-grupo" hidden></div>
 </header>
 
 <main id="app" class="conteudo"></main>
@@ -32,7 +34,7 @@
   <section id="metodo" class="pagina-metodo metodo-modal" role="dialog" aria-modal="true" aria-labelledby="metodo-titulo" tabindex="-1">
     <button type="button" id="fechar-metodo" class="fechar-metodo" aria-label="Fechar método">×</button>
     <h1 id="metodo-titulo">Como funciona</h1>
-    <p>Este é um amigo oculto em que ninguém vê o resultado antes da hora — nem quem organiza. Tudo acontece no seu navegador: o site não envia nada para nenhum servidor.</p>
+    <p>Este é um amigo oculto em que ninguém vê o resultado antes da hora, nem quem organiza. Tudo acontece no seu navegador: o site não envia nada para nenhum servidor.</p>
 
     <nav class="metodo-indice" aria-label="Índice do método">
       <button type="button" class="indice-item" data-alvo="metodo-1">1. Duas chaves por pessoa</button>
@@ -52,7 +54,7 @@
 
     <section class="metodo-secao" id="metodo-2">
       <h2>2. A mensagem é trancada no cadeado</h2>
-      <p>O organizador tranca o resultado de cada pessoa com a chave pública dela. Depois de trancada, a mensagem só abre com a chave privada correspondente. Como só a pessoa tem essa chave, só ela abre — nem o organizador.</p>
+      <p>O organizador tranca o resultado de cada pessoa com a chave pública dela. Depois de trancada, a mensagem só abre com a chave privada correspondente. Como só a pessoa tem essa chave, só ela abre, nem o organizador.</p>
       <div class="fluxo" aria-label="Do cadeado ao resultado">
         <span class="fluxo-passo">chave pública</span>
         <span class="fluxo-seta">→</span>
@@ -71,7 +73,7 @@
 
     <section class="metodo-secao" id="metodo-4">
       <h2>4. E o sorteio?</h2>
-      <p>O site sorteia no navegador de quem organiza e não mostra o resultado. Ele garante que ninguém tira a si mesmo e respeita a regra escolhida para não repetir os anos anteriores.</p>
+      <p>O site sorteia no navegador de quem organiza e não mostra o resultado. Ele garante que ninguém tira a si mesmo e não repete nenhum par da última edição cadastrada e fecha um círculo único.</p>
     </section>
 
     <section class="metodo-secao" id="metodo-5">
@@ -107,6 +109,7 @@
         <div class="acordeao-painel" id="duvida-4" hidden><p>Confira se colou o link inteiro e se a chave é a que você salvou.</p></div>
       </div>
     </section>
+
     <section class="metodo-secao" id="metodo-8">
       <h2>8. Mensagem para mandar às pessoas</h2>
       <p>Um parágrafo pronto para o sorteador copiar e mandar antes do sorteio, explicando como funciona.</p>
