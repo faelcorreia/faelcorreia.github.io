@@ -989,3 +989,7 @@ textarea {
 .maiusculas {
   text-transform: uppercase;
 }
+
+.maiusculas::placeholder {
+  text-transform: uppercase;
+}

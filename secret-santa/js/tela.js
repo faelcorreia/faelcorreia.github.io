@@ -794,12 +794,12 @@
     var campoNomeGrupo = criar("input", {
       tipo: "text",
       id: "nome-grupo",
-      valor: amigo.nome,
+      valor: amigo.nome.toLocaleUpperCase("pt-BR"),
       atributos: { autocomplete: "off", maxlength: "60" }
     });
     somenteMaiusculas(campoNomeGrupo);
     campoNomeGrupo.addEventListener("change", function () {
-      amigo.nome = campoNomeGrupo.value.trim() || "MEU GRUPO";
+      amigo.nome = campoNomeGrupo.value.trim().toLocaleUpperCase("pt-BR") || "MEU GRUPO";
       campoNomeGrupo.value = amigo.nome;
       salvar();
       definirStatus(statusNomeGrupo, "Nome do grupo salvo.", false);
@@ -887,7 +887,7 @@
         classe: "chave",
         id: "chave-" + pessoa.nome.replace(/\s+/g, "-").toLowerCase(),
         valor: pessoa.chavePublica,
-        placeholder: "cole aqui a chave pública",
+        placeholder: "COLE AQUI A CHAVE PÚBLICA",
         atributos: { autocomplete: "off", spellcheck: "false" }
       });
       var selo = criar("span", {
@@ -1141,7 +1141,7 @@
       classe: "chave",
       id: "pares-manuais",
       valor: editando ? Estado.formatarParesHistoricos(editando.pares) : "",
-      placeholder: "PESSOA1 tirou PESSOA2\nPESSOA2 tirou PESSOA3",
+      placeholder: "PESSOA1 TIROU PESSOA2\nPESSOA2 TIROU PESSOA3",
       atributos: { rows: "8", spellcheck: "false" }
     });
     somenteMaiusculas(campoPares);
@@ -1515,7 +1515,7 @@
     var campoConfirmar = criar("input", {
       tipo: "text",
       id: "confirmar-revelar",
-      placeholder: "digite a virada para confirmar",
+      placeholder: "DIGITE A VIRADA PARA CONFIRMAR",
       atributos: { autocomplete: "off" }
     });
     somenteMaiusculas(campoConfirmar);
