@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="theme-color" content="#2a1b26">
+<title>com amor</title>
+<style>
+  html, body { margin: 0; padding: 0; border: 0; height: 100%; background: #2a1b26; overflow: hidden; }
+  body { color: #f7ead2; font-family: Georgia, "Times New Roman", serif; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  #canvas { display: block; position: fixed; inset: 0; width: 100vw; height: 100vh; }
+  #canvas:focus { outline: none; }
+  #gate {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: #2a1b26; z-index: 10;
+  }
+  #gate .card {
+    width: min(420px, calc(100vw - 40px)); box-sizing: border-box; padding: 34px 28px 28px;
+    background: #f7ead2; color: #3a2925; border: 1px solid #9c7d4e; border-radius: 22px;
+    box-shadow: 0 18px 50px rgba(10, 5, 10, .45); text-align: center;
+  }
+  #gate .over { font-size: 12px; letter-spacing: .28em; text-transform: uppercase; color: #8a6a3e; margin: 0 0 12px; }
+  #gate h1 { font-style: italic; font-weight: 500; font-size: clamp(34px, 9vw, 46px); margin: 0 0 8px; }
+  #gate hr { border: 0; border-top: 1px solid rgba(199, 162, 99, .45); margin: 16px 0 18px; }
+  #gate label { display: block; text-align: left; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 15px; font-weight: 600; color: #4a3830; margin: 0 0 6px; }
+  #gate input {
+    width: 100%; box-sizing: border-box; font-size: 20px; padding: 12px 14px; border-radius: 14px;
+    border: 1px solid #9c7d4e; background: #fff9ee; color: #3a2925;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; outline: none;
+  }
+  #gate input:focus { border: 2px solid #96452f; }
+  #gate button {
+    width: 100%; margin-top: 14px; padding: 14px; font-size: 18px; font-weight: 600; color: #fff6e8;
+    background: #96452f; border: 0; border-radius: 16px;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; cursor: pointer;
+  }
+  #gate button:disabled { opacity: .6; }
+  #gate .msg { min-height: 22px; margin: 14px 0 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 15px; font-weight: 600; color: #96452f; }
+  #gate .hint { margin: 10px 0 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 12px; color: #8a6a3e; }
+  #status {
+    position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center;
+    background: #2a1b26; z-index: 20; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 16px; color: #f7ead2; text-align: center; padding: 20px; box-sizing: border-box;
+  }
+  #status progress { width: min(320px, 80vw); height: 10px; }
+  #notice { margin-top: 14px; font-size: 14px; line-height: 1.4; }
+</style>
+</head>
+<body>
+  <canvas id="canvas">Seu navegador não suporta HTML5 canvas.</canvas>
+
+  <div id="gate">
+    <div class="card">
+      <p class="over">uma carta para você</p>
+      <h1>com amor</h1>
+      <hr>
+      <form id="form" autocomplete="off">
+        <label for="pw">A senha</label>
+        <input id="pw" type="password" inputmode="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="digite a senha">
+        <button type="submit" id="go">Abrir</button>
+      </form>
+      <p class="msg" id="msg" role="alert"></p>
+      <p class="hint">a carta está guardada</p>
+    </div>
+  </div>
+
+  <div id="status">
+    <progress id="progress"></progress>
+    <div id="notice"></div>
+  </div>
+
+  <noscript>Seu navegador não suporta JavaScript.</noscript>
+
+  <script src="index.js"></script>
+  <script>
+(function () {
+  // scripts/tools/encrypt_site.py preenche estes valores.
+  var SALT = "6RJKwkAs+bd6FGvjMsNybg==";
+  var ITERATIONS = Number("600000");
+  var CHECK = "ORMS+NsuswS4Dq1ekFdtqwVw/fZjgZMQTXxU2YAh6kygwAeb";
+  var GAME_FILE = "game/ce322a9621.bin";
+  var GAME_SIZE = Number("30887092");
+  var GODOT_CONFIG = JSON.parse("{\"args\": [], \"canvasResizePolicy\": 2, \"emscriptenPoolSize\": 8, \"ensureCrossOriginIsolationHeaders\": true, \"executable\": \"index\", \"experimentalVK\": false, \"fileSizes\": {\"index.wasm\": 32012415}, \"focusCanvas\": true, \"gdextensionLibs\": [], \"godotPoolSize\": 4}");
+
+  var gate = document.getElementById("gate");
+  var pw = document.getElementById("pw");
+  var msg = document.getElementById("msg");
+  var status = document.getElementById("status");
+  var progress = document.getElementById("progress");
+  var notice = document.getElementById("notice");
+  var go = document.getElementById("go");
+  var engine = null;
+  var started = false;
+
+  function bytes(b64) {
+    return Uint8Array.from(atob(b64), function (c) { return c.charCodeAt(0); });
+  }
+  function deriveKey(password) {
+    return crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]).then(function (base) {
+      return crypto.subtle.deriveKey({ name: "PBKDF2", salt: bytes(SALT), iterations: ITERATIONS, hash: "SHA-256" },
+        base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    });
+  }
+  function open_(key, sealed) {
+    return crypto.subtle.decrypt({ name: "AES-GCM", iv: sealed.subarray(0, 12) }, key, sealed.subarray(12));
+  }
+
+  function fail(text) {
+    notice.textContent = text || "";
+    status.style.display = "none";
+    gate.style.display = "flex";
+    go.disabled = false;
+    msg.textContent = "O jogo não carregou. Tenta de novo.";
+  }
+
+  function download() {
+    return fetch(GAME_FILE).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      if (!r.body || !r.body.getReader) return r.arrayBuffer();
+      var reader = r.body.getReader(), all = new Uint8Array(GAME_SIZE), got = 0;
+      function pump() {
+        return reader.read().then(function (res) {
+          if (res.done) return all.buffer;
+          all.set(res.value, got); got += res.value.length;
+          progress.value = got; progress.max = GAME_SIZE;
+          return pump();
+        });
+      }
+      return pump();
+    });
+  }
+
+  // O jogo só existe cifrado no servidor: baixa, decifra na memória e entrega
+  // ao motor como "index.pck".
+  function loadGame(key) {
+    if (started) return;
+    started = true;
+    gate.style.display = "none";
+    status.style.display = "flex";
+    notice.textContent = "";
+    progress.removeAttribute("value");
+    engine = new Engine(Object.assign({}, GODOT_CONFIG));
+    var missing = Engine.getMissingFeatures({ threads: false });
+    if (missing && missing.length) {
+      fail("Este navegador não tem WebGL: " + missing.join(", "));
+      started = false;
+      return;
+    }
+    engine.init("index").then(download).then(function (buf) {
+      return open_(key, new Uint8Array(buf));
+    }).then(function (pck) {
+      return engine.preloadFile(pck, "index.pck");
+    }).then(function () {
+      return engine.start({ args: ["--main-pack", "index.pck"] });
+    }).then(function () {
+      status.style.display = "none";
+    }, function (e) {
+      fail("Erro ao abrir o jogo: " + String(e));
+      started = false;
+    });
+  }
+
+  var form = document.getElementById("form");
+  form.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var v = pw.value.trim();
+    if (!v) return;
+    if (!window.crypto || !crypto.subtle) {
+      msg.textContent = "Abra o endereço com https://";
+      return;
+    }
+    msg.textContent = "";
+    go.disabled = true;
+    deriveKey(v).then(function (key) {
+      return open_(key, bytes(CHECK)).then(function () { loadGame(key); });
+    }).catch(function () {
+      msg.textContent = "Não foi essa. Tenta de novo.";
+      go.disabled = false;
+      pw.select();
+    });
+  });
+  // Toque no canvas libera o áudio no iOS e dá foco.
+  document.getElementById("canvas").addEventListener("pointerdown", function () {
+    if (engine && engine.canvas) engine.canvas.focus();
+  });
+})();
+  </script>
+</body>
+</html>
