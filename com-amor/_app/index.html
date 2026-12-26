@@ -37,16 +37,18 @@
   #gate button:disabled { opacity: .6; }
   #gate .msg { min-height: 22px; margin: 14px 0 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 15px; font-weight: 600; color: #96452f; }
   #gate .hint { margin: 10px 0 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 12px; color: #8a6a3e; }
+  /* A barra fica presa no centro da tela. A porcentagem cresce para cima dela e
+     os textos para baixo, então nada empurra a barra do lugar. */
   #status {
-    position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center;
-    background: #2a1b26; z-index: 20; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 16px; color: #f7ead2; text-align: center; padding: 20px; box-sizing: border-box;
+    position: fixed; inset: 0; display: none; background: #2a1b26; z-index: 20;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 16px; color: #f7ead2; text-align: center;
   }
-  #pct { font: italic 44px Georgia, "Times New Roman", serif; margin-bottom: 14px; }
-  #bar { width: min(320px, 80vw); height: 10px; border-radius: 6px; background: #4a3243; overflow: hidden; }
+  #pct { position: absolute; left: 0; right: 0; bottom: calc(50% + 19px); font: italic 44px Georgia, "Times New Roman", serif; }
+  #bar { position: absolute; top: calc(50% - 5px); left: 10%; right: 10%; max-width: 320px; margin: 0 auto; height: 10px; border-radius: 6px; background: #4a3243; overflow: hidden; }
   #fill { width: 0; height: 100%; background: #e2a45c; transition: width .2s; }
-  #stage { margin-top: 14px; }
-  #notice { margin-top: 10px; font-size: 13px; line-height: 1.4; max-width: 340px; opacity: .8; white-space: pre-line; word-break: break-word; }
-  #retry { display: none; margin-top: 16px; padding: 12px 22px; font-size: 16px; color: #fff6e8; background: #96452f; border: 0; border-radius: 14px; }
+  #below { position: absolute; top: calc(50% + 19px); bottom: 0; left: 20px; right: 20px; overflow-y: auto; }
+  #notice { margin: 10px auto 0; font-size: 13px; line-height: 1.4; max-width: 340px; opacity: .8; white-space: pre-line; word-break: break-word; }
+  #retry { display: none; margin: 16px auto 0; padding: 12px 22px; font-size: 16px; color: #fff6e8; background: #96452f; border: 0; border-radius: 14px; }
 </style>
 </head>
 <body>
@@ -70,9 +72,11 @@
   <div id="status">
     <div id="pct">0%</div>
     <div id="bar"><div id="fill"></div></div>
-    <div id="stage" role="status"></div>
-    <div id="notice"></div>
-    <button type="button" id="retry">Tentar de novo</button>
+    <div id="below">
+      <div id="stage" role="status"></div>
+      <div id="notice"></div>
+      <button type="button" id="retry">Tentar de novo</button>
+    </div>
   </div>
 
   <noscript>Seu navegador não suporta JavaScript.</noscript>
@@ -81,10 +85,10 @@
   <script>
 (function () {
   // scripts/tools/encrypt_site.py preenche estes valores.
-  var SALT = "CcJHxxCK69ZsxQEvoigI+w==";
+  var SALT = "aw3acTxSj4y+h3MRkBu4ew==";
   var ITERATIONS = Number("600000");
-  var CHECK = "yZlFRQb9oTWmpgN5Q65UekAHBnMgg2VaE2Pn0D72QZYCPDq/";
-  var GAME_FILE = "game/3ae9d9fb33.bin";
+  var CHECK = "ZYWkV/9klQ4PZ6BltD0qxdmuIu1wq2EL6HsofF722jTbf42w";
+  var GAME_FILE = "game/65dbc08dcc.bin";
   var GAME_SIZE = Number("28378756");
   var GODOT_CONFIG = JSON.parse("{\"args\": [], \"canvasResizePolicy\": 2, \"emscriptenPoolSize\": 8, \"ensureCrossOriginIsolationHeaders\": true, \"executable\": \"index\", \"experimentalVK\": false, \"fileSizes\": {\"index.wasm\": 32012415}, \"focusCanvas\": true, \"gdextensionLibs\": [], \"godotPoolSize\": 4}");
 
@@ -99,6 +103,7 @@
   var notice = document.getElementById("notice");
   var go = document.getElementById("go");
   var engine = null;
+  var gpu = "";
   var started = false;
 
   function bytes(b64) {
@@ -120,7 +125,7 @@
   var WASM_SIZE = GODOT_CONFIG.fileSizes["index.wasm"];
   var got = { wasm: 0, game: 0 };
   var since = Date.now();
-  var ready = false, broken = false, timer = 0, errors = [];
+  var ready = false, broken = false, timer = 0, errors = [], lines = [];
 
   function show(percent, label) {
     if (broken) return;
@@ -146,12 +151,26 @@
   function tick() {
     if (ready || broken) return;
     var s = Math.round((Date.now() - since) / 1000);
-    notice.textContent = s < 10 ? "" : "Ainda nesta etapa há " + s + " s.";
-    if (s >= 90) {
-      notice.textContent += "\nSe o número não mudar, pode ter travado.";
-      if (errors.length) notice.textContent += "\n" + errors.join("\n");
-      retry.style.display = "block";
-    }
+    notice.textContent = s < 10 ? "" : ["Ainda nesta etapa há " + s + " s."].concat(details()).join("\n");
+    if (s >= 60) retry.style.display = "block";
+  }
+  // O que ajuda a saber onde parou, para quem olha um print da tela.
+  function details() {
+    var out = lines.slice(-3).map(function (l) { return "› " + l; }).concat(errors);
+    if (!lines.length) out.push("(o motor ainda não escreveu nada)");
+    if (gpu) out.push(gpu);
+    return out;
+  }
+  function videoCard() {
+    try {
+      var gl = document.createElement("canvas").getContext("webgl2");
+      if (!gl) return "sem WebGL 2";
+      var info = gl.getExtension("WEBGL_debug_renderer_info");
+      var name = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+      var lose = gl.getExtension("WEBGL_lose_context");
+      if (lose) lose.loseContext();
+      return String(name).slice(0, 90);
+    } catch (e) { return ""; }
   }
   function note(text) {
     if (errors.length < 4) errors.push(String(text).slice(0, 200));
@@ -160,9 +179,9 @@
     broken = true;
     clearInterval(timer);
     stage.textContent = "Não abriu neste aparelho.";
-    notice.textContent = [text].concat(errors).filter(Boolean).join("\n");
+    notice.textContent = [text].concat(details()).filter(Boolean).join("\n");
     retry.style.display = "block";
-    status.style.display = "flex";
+    status.style.display = "block";
   }
   retry.addEventListener("click", function () { location.reload(); });
   window.addEventListener("error", function (e) { note(e.message); if (started && !ready) fail(""); });
@@ -218,15 +237,21 @@
     if (started) return;
     started = true;
     gate.style.display = "none";
-    status.style.display = "flex";
+    status.style.display = "block";
     show(0, "Baixando");
     timer = setInterval(tick, 1000);
+    gpu = videoCard();
     var missing = Engine.getMissingFeatures({ threads: false });
     if (missing && missing.length) {
       fail("Este navegador não tem: " + missing.join(", "));
       return;
     }
     engine = new Engine(Object.assign({}, GODOT_CONFIG, {
+      onPrint: function () {
+        var line = Array.prototype.join.call(arguments, " ");
+        console.log(line);
+        if (line.trim()) lines.push(line.slice(0, 90));
+      },
       onPrintError: function () {
         var line = Array.prototype.join.call(arguments, " ");
         console.error(line);
