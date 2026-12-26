@@ -41,8 +41,12 @@
     position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center;
     background: #2a1b26; z-index: 20; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 16px; color: #f7ead2; text-align: center; padding: 20px; box-sizing: border-box;
   }
-  #status progress { width: min(320px, 80vw); height: 10px; }
-  #notice { margin-top: 14px; font-size: 14px; line-height: 1.4; }
+  #pct { font: italic 44px Georgia, "Times New Roman", serif; margin-bottom: 14px; }
+  #bar { width: min(320px, 80vw); height: 10px; border-radius: 6px; background: #4a3243; overflow: hidden; }
+  #fill { width: 0; height: 100%; background: #e2a45c; transition: width .2s; }
+  #stage { margin-top: 14px; }
+  #notice { margin-top: 10px; font-size: 13px; line-height: 1.4; max-width: 340px; opacity: .8; white-space: pre-line; word-break: break-word; }
+  #retry { display: none; margin-top: 16px; padding: 12px 22px; font-size: 16px; color: #fff6e8; background: #96452f; border: 0; border-radius: 14px; }
 </style>
 </head>
 <body>
@@ -64,8 +68,11 @@
   </div>
 
   <div id="status">
-    <progress id="progress"></progress>
+    <div id="pct">0%</div>
+    <div id="bar"><div id="fill"></div></div>
+    <div id="stage" role="status"></div>
     <div id="notice"></div>
+    <button type="button" id="retry">Tentar de novo</button>
   </div>
 
   <noscript>Seu navegador não suporta JavaScript.</noscript>
@@ -74,18 +81,21 @@
   <script>
 (function () {
   // scripts/tools/encrypt_site.py preenche estes valores.
-  var SALT = "bB50JT7WwDzlumOi1mIyqw==";
+  var SALT = "CcJHxxCK69ZsxQEvoigI+w==";
   var ITERATIONS = Number("600000");
-  var CHECK = "VQL/1hAw5qcXmAER5lcOB/byHjjWbAT34KSKMX8xFcNLb/q9";
-  var GAME_FILE = "game/74b4efbb50.bin";
-  var GAME_SIZE = Number("28378484");
+  var CHECK = "yZlFRQb9oTWmpgN5Q65UekAHBnMgg2VaE2Pn0D72QZYCPDq/";
+  var GAME_FILE = "game/3ae9d9fb33.bin";
+  var GAME_SIZE = Number("28378756");
   var GODOT_CONFIG = JSON.parse("{\"args\": [], \"canvasResizePolicy\": 2, \"emscriptenPoolSize\": 8, \"ensureCrossOriginIsolationHeaders\": true, \"executable\": \"index\", \"experimentalVK\": false, \"fileSizes\": {\"index.wasm\": 32012415}, \"focusCanvas\": true, \"gdextensionLibs\": [], \"godotPoolSize\": 4}");
 
   var gate = document.getElementById("gate");
   var pw = document.getElementById("pw");
   var msg = document.getElementById("msg");
   var status = document.getElementById("status");
-  var progress = document.getElementById("progress");
+  var pct = document.getElementById("pct");
+  var fill = document.getElementById("fill");
+  var stage = document.getElementById("stage");
+  var retry = document.getElementById("retry");
   var notice = document.getElementById("notice");
   var go = document.getElementById("go");
   var engine = null;
@@ -104,24 +114,97 @@
     return crypto.subtle.decrypt({ name: "AES-GCM", iv: sealed.subarray(0, 12) }, key, sealed.subarray(12));
   }
 
-  function fail(text) {
-    notice.textContent = text || "";
-    status.style.display = "none";
-    gate.style.display = "flex";
-    go.disabled = false;
-    msg.textContent = "O jogo não carregou. Tenta de novo.";
+  // A barra: 0 a 90% é o download (motor + carta), o resto são as etapas
+  // depois dele. O contador embaixo mostra que ainda está vivo: se ele parar de
+  // subir por muito tempo, a página travou.
+  var WASM_SIZE = GODOT_CONFIG.fileSizes["index.wasm"];
+  var got = { wasm: 0, game: 0 };
+  var since = Date.now();
+  var ready = false, broken = false, timer = 0, errors = [];
+
+  function show(percent, label) {
+    if (broken) return;
+    var p = Math.min(100, Math.floor(percent));
+    pct.textContent = p + "%";
+    fill.style.width = p + "%";
+    if (label && stage.textContent !== label) { stage.textContent = label; }
+    since = Date.now();
   }
+  function downloaded() {
+    var done = got.wasm + got.game, all = WASM_SIZE + GAME_SIZE;
+    if (done < all) {
+      show(90 * done / all, "Baixando: " + Math.round(done / 1048576) + " de " + Math.round(all / 1048576) + " MB");
+    }
+  }
+  // Deixa a tela pintar antes de um passo que ocupa o aparelho.
+  function paint(percent, label) {
+    return function (value) {
+      show(percent, label);
+      return new Promise(function (ok) { setTimeout(function () { ok(value); }, 60); });
+    };
+  }
+  function tick() {
+    if (ready || broken) return;
+    var s = Math.round((Date.now() - since) / 1000);
+    notice.textContent = s < 10 ? "" : "Ainda nesta etapa há " + s + " s.";
+    if (s >= 90) {
+      notice.textContent += "\nSe o número não mudar, pode ter travado.";
+      if (errors.length) notice.textContent += "\n" + errors.join("\n");
+      retry.style.display = "block";
+    }
+  }
+  function note(text) {
+    if (errors.length < 4) errors.push(String(text).slice(0, 200));
+  }
+  function fail(text) {
+    broken = true;
+    clearInterval(timer);
+    stage.textContent = "Não abriu neste aparelho.";
+    notice.textContent = [text].concat(errors).filter(Boolean).join("\n");
+    retry.style.display = "block";
+    status.style.display = "flex";
+  }
+  retry.addEventListener("click", function () { location.reload(); });
+  window.addEventListener("error", function (e) { note(e.message); if (started && !ready) fail(""); });
+  window.addEventListener("unhandledrejection", function (e) { note(e.reason); });
+  document.getElementById("canvas").addEventListener("webglcontextlost", function () {
+    fail("O navegador fechou o desenho 3D (falta de memória).");
+  });
+  // O jogo chama isto quando a tela de título está pronta.
+  window.comAmorPronto = function () {
+    ready = true;
+    clearInterval(timer);
+    status.style.display = "none";
+  };
+
+  // Conta os bytes do motor, que é o próprio Godot quem baixa.
+  var nativeFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    return nativeFetch(input, init).then(function (r) {
+      if (!/index\.wasm$/.test(String(input)) || !r.ok || !r.body) return r;
+      var reader = r.body.getReader();
+      return new Response(new ReadableStream({
+        pull: function (controller) {
+          return reader.read().then(function (res) {
+            if (res.done) { controller.close(); return; }
+            got.wasm += res.value.length; downloaded();
+            controller.enqueue(res.value);
+          });
+        }
+      }), { headers: r.headers, status: r.status });
+    });
+  };
 
   function download() {
-    return fetch(GAME_FILE).then(function (r) {
+    return nativeFetch(GAME_FILE).then(function (r) {
       if (!r.ok) throw new Error("HTTP " + r.status);
       if (!r.body || !r.body.getReader) return r.arrayBuffer();
-      var reader = r.body.getReader(), all = new Uint8Array(GAME_SIZE), got = 0;
+      var reader = r.body.getReader(), all = new Uint8Array(GAME_SIZE), at = 0;
       function pump() {
         return reader.read().then(function (res) {
           if (res.done) return all.buffer;
-          all.set(res.value, got); got += res.value.length;
-          progress.value = got; progress.max = GAME_SIZE;
+          all.set(res.value, at); at += res.value.length;
+          got.game = at; downloaded();
           return pump();
         });
       }
@@ -136,26 +219,30 @@
     started = true;
     gate.style.display = "none";
     status.style.display = "flex";
-    notice.textContent = "";
-    progress.removeAttribute("value");
-    engine = new Engine(Object.assign({}, GODOT_CONFIG));
+    show(0, "Baixando");
+    timer = setInterval(tick, 1000);
     var missing = Engine.getMissingFeatures({ threads: false });
     if (missing && missing.length) {
-      fail("Este navegador não tem WebGL: " + missing.join(", "));
-      started = false;
+      fail("Este navegador não tem: " + missing.join(", "));
       return;
     }
-    engine.init("index").then(download).then(function (buf) {
-      return open_(key, new Uint8Array(buf));
+    engine = new Engine(Object.assign({}, GODOT_CONFIG, {
+      onPrintError: function () {
+        var line = Array.prototype.join.call(arguments, " ");
+        console.error(line);
+        note(line);
+      }
+    }));
+    Promise.all([engine.init("index"), download()]).then(paint(91, "Destrancando a carta")).then(function (both) {
+      return open_(key, new Uint8Array(both[1]));
     }).then(function (pck) {
       return engine.preloadFile(pck, "index.pck");
-    }).then(function () {
+    }).then(paint(94, "Ligando o motor")).then(function () {
       return engine.start({ args: ["--main-pack", "index.pck"] });
     }).then(function () {
-      status.style.display = "none";
+      if (!ready) show(97, "Montando a vila");
     }, function (e) {
-      fail("Erro ao abrir o jogo: " + String(e));
-      started = false;
+      fail("Erro: " + String(e));
     });
   }
 
